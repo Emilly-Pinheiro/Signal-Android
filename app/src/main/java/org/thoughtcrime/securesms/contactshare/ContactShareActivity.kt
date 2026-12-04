@@ -10,9 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
-import androidx.core.content.IntentCompat
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.compose.theme.SignalTheme
+import org.signal.core.util.getParcelableExtraCompat
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.PassphraseRequiredActivity
 
@@ -44,8 +44,8 @@ class ContactShareActivity : PassphraseRequiredActivity() {
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
     super.onCreate(savedInstanceState, ready)
 
-    val recipientId = IntentCompat.getParcelableExtra(intent, KEY_RECIPIENT_ID, RecipientId::class.java)
-    val source = IntentCompat.getParcelableExtra(intent, KEY_SOURCE, SharedContactSource::class.java)
+    val recipientId = intent.getParcelableExtraCompat(KEY_RECIPIENT_ID, RecipientId::class.java)
+    val source = intent.getParcelableExtraCompat(KEY_SOURCE, SharedContactSource::class.java)
 
     if (recipientId == null) {
       Log.w(TAG, "No conversation was supplied.")

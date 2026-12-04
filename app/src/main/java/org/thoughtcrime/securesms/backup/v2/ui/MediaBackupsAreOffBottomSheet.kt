@@ -29,7 +29,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.os.BundleCompat
 import org.signal.core.ui.R
 import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.Buttons
@@ -38,6 +37,7 @@ import org.signal.core.ui.compose.Previews
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.util.gibiBytes
 import org.signal.core.util.money.FiatMoney
+import org.signal.core.util.requireParcelableCompat
 import org.thoughtcrime.securesms.backup.v2.ui.subscription.MessageBackupsType
 import org.thoughtcrime.securesms.billing.upgrade.UpgradeToPaidTierBottomSheet
 import org.thoughtcrime.securesms.payments.FiatMoneyUtil
@@ -54,7 +54,7 @@ class MediaBackupsAreOffBottomSheet : UpgradeToPaidTierBottomSheet() {
   }
 
   private val backupAlert: BackupAlert by lazy(LazyThreadSafetyMode.NONE) {
-    BundleCompat.getParcelable(requireArguments(), ARG_ALERT, BackupAlert::class.java)!!
+    requireArguments().requireParcelableCompat(ARG_ALERT, BackupAlert::class.java)
   }
 
   @Composable

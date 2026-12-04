@@ -1,7 +1,5 @@
 package org.thoughtcrime.securesms.payments.preferences.addmoney;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.View;
@@ -16,6 +14,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.Navigation;
 
 import org.signal.core.ui.logging.LoggingFragment;
+import org.signal.core.util.Util;
 import org.thoughtcrime.securesms.R;
 import org.thoughtcrime.securesms.components.qr.QrView;
 import org.thoughtcrime.securesms.util.SystemWindowInsetsSetter;
@@ -62,10 +61,9 @@ public final class PaymentsAddMoneyFragment extends LoggingFragment {
   }
 
   private void copyAddressToClipboard(@NonNull String base58) {
-    Context          context   = requireContext();
-    ClipboardManager clipboard = (android.content.ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
+    Context context = requireContext();
 
-    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.app_name), base58));
+    Util.writeTextToClipboard(context, context.getString(R.string.app_name), base58);
 
     Toast.makeText(context, R.string.PaymentsAddMoneyFragment__copied_to_clipboard, Toast.LENGTH_SHORT).show();
   }

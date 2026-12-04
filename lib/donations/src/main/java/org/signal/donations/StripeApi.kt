@@ -75,24 +75,13 @@ class StripeApi(
 
   @WorkerThread
   fun confirmSetupIntent(paymentSource: PaymentSource, setupIntent: StripeIntentAccessor): Secure3DSAction {
-    val paymentMethodId = createPaymentMethodAndParseId(paymentSource)
-
-    val parameters = mutableMapOf(
-      "client_secret" to setupIntent.intentClientSecret,
-      "payment_method" to paymentMethodId,
-      "return_url" to if (paymentSource is IDEALPaymentSource) RETURN_URL_IDEAL else RETURN_URL_3DS
+    val confirmed = confirmIntent(
+      paymentSource = paymentSource,
+      intent = setupIntent,
+      confirmationPath = StripePaths.getSetupIntentConfirmationPath(setupIntent.intentId)
     )
 
-    if (paymentSource.type.isBankTransfer) {
-      parameters["mandate_data[customer_acceptance][type]"] = "online"
-      parameters["mandate_data[customer_acceptance][online][infer_from_client]"] = "true"
-    }
-
-    val (nextActionUri, returnUri) = postForm(StripePaths.getSetupIntentConfirmationPath(setupIntent.intentId), parameters).use { response ->
-      getNextAction(response)
-    }
-
-    return Secure3DSAction.from(nextActionUri, returnUri, setupIntent, paymentMethodId)
+    return Secure3DSAction.from(confirmed.nextActionUri, confirmed.returnUri, setupIntent, confirmed.paymentMethodId)
   }
 
   @WorkerThread
@@ -122,10 +111,25 @@ class StripeApi(
    */
   @WorkerThread
   fun confirmPaymentIntent(paymentSource: PaymentSource, paymentIntent: StripeIntentAccessor): Secure3DSAction {
+    val confirmed = confirmIntent(
+      paymentSource = paymentSource,
+      intent = paymentIntent,
+      confirmationPath = StripePaths.getPaymentIntentConfirmationPath(paymentIntent.intentId)
+    )
+
+    return Secure3DSAction.from(confirmed.nextActionUri, confirmed.returnUri, paymentIntent)
+  }
+
+  @WorkerThread
+  private fun confirmIntent(
+    paymentSource: PaymentSource,
+    intent: StripeIntentAccessor,
+    confirmationPath: String
+  ): ConfirmedIntent {
     val paymentMethodId = createPaymentMethodAndParseId(paymentSource)
 
     val parameters = mutableMapOf(
-      "client_secret" to paymentIntent.intentClientSecret,
+      "client_secret" to intent.intentClientSecret,
       "payment_method" to paymentMethodId,
       "return_url" to if (paymentSource is IDEALPaymentSource) RETURN_URL_IDEAL else RETURN_URL_3DS
     )
@@ -135,12 +139,18 @@ class StripeApi(
       parameters["mandate_data[customer_acceptance][online][infer_from_client]"] = "true"
     }
 
-    val (nextActionUri, returnUri) = postForm(StripePaths.getPaymentIntentConfirmationPath(paymentIntent.intentId), parameters).use { response ->
+    val (nextActionUri, returnUri) = postForm(confirmationPath, parameters).use { response ->
       getNextAction(response)
     }
 
-    return Secure3DSAction.from(nextActionUri, returnUri, paymentIntent)
+    return ConfirmedIntent(nextActionUri, returnUri, paymentMethodId)
   }
+
+  private data class ConfirmedIntent(
+    val nextActionUri: Uri,
+    val returnUri: Uri,
+    val paymentMethodId: String
+  )
 
   /**
    * Retrieve the setup intent pointed to by the given accessor.
@@ -148,16 +158,7 @@ class StripeApi(
   fun getSetupIntent(stripeIntentAccessor: StripeIntentAccessor): RequestResult<StripeSetupIntent, RestStatusCodeError> {
     return when (stripeIntentAccessor.objectType) {
       StripeIntentAccessor.ObjectType.SETUP_INTENT -> getIntent(StripePaths.getSetupIntentPath(stripeIntentAccessor.intentId, stripeIntentAccessor.intentClientSecret)) { body ->
-        try {
-          objectMapper.readValue<StripeSetupIntent>(body)
-        } catch (e: InvalidDefinitionException) {
-          Log.w(TAG, "Failed to parse JSON for StripeSetupIntent.")
-          ResponseFieldLogger.logFields(objectMapper, body)
-          throw StripeError.FailedToParseSetupIntentResponseError(e)
-        } catch (e: Exception) {
-          Log.w(TAG, "Failed to read value from JSON.", e, true)
-          throw StripeError.FailedToParseSetupIntentResponseError(null)
-        }
+        parseIntentJson(body, "StripeSetupIntent") { StripeError.FailedToParseSetupIntentResponseError(it) }
       }
 
       else -> error("Unsupported type")
@@ -170,20 +171,24 @@ class StripeApi(
   fun getPaymentIntent(stripeIntentAccessor: StripeIntentAccessor): RequestResult<StripePaymentIntent, RestStatusCodeError> {
     return when (stripeIntentAccessor.objectType) {
       StripeIntentAccessor.ObjectType.PAYMENT_INTENT -> getIntent(StripePaths.getPaymentIntentPath(stripeIntentAccessor.intentId, stripeIntentAccessor.intentClientSecret)) { body ->
-        try {
-          Log.d(TAG, "Reading StripePaymentIntent from JSON")
-          objectMapper.readValue<StripePaymentIntent>(body)
-        } catch (e: InvalidDefinitionException) {
-          Log.w(TAG, "Failed to parse JSON for StripePaymentIntent.")
-          ResponseFieldLogger.logFields(objectMapper, body)
-          throw StripeError.FailedToParsePaymentIntentResponseError(e)
-        } catch (e: Exception) {
-          Log.w(TAG, "Failed to read value from JSON.", e, true)
-          throw StripeError.FailedToParsePaymentIntentResponseError(null)
-        }
+        Log.d(TAG, "Reading StripePaymentIntent from JSON")
+        parseIntentJson(body, "StripePaymentIntent") { StripeError.FailedToParsePaymentIntentResponseError(it) }
       }
 
       else -> error("Unsupported type")
+    }
+  }
+
+  private inline fun <reified T> parseIntentJson(body: String, typeName: String, onError: (Throwable?) -> Throwable): T {
+    return try {
+      objectMapper.readValue<T>(body)
+    } catch (e: InvalidDefinitionException) {
+      Log.w(TAG, "Failed to parse JSON for $typeName.")
+      ResponseFieldLogger.logFields(objectMapper, body)
+      throw onError(e)
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to read value from JSON.", e, true)
+      throw onError(null)
     }
   }
 
@@ -326,11 +331,11 @@ class StripeApi(
     if (response.isSuccessful) {
       return response
     } else {
-      val body = response.body.string()
+      val errorObject = parseErrorObject(response.body.string())
 
-      val errorCode = parseErrorCode(body)
-      val declineCode = parseDeclineCode(body) ?: StripeDeclineCode.getFromCode(errorCode)
-      val failureCode = parseFailureCode(body) ?: StripeFailureCode.getFromCode(errorCode)
+      val errorCode = errorObject?.optErrorField("code")
+      val declineCode = errorObject?.optErrorField("decline_code")?.let(StripeDeclineCode::getFromCode) ?: StripeDeclineCode.getFromCode(errorCode)
+      val failureCode = errorObject?.optErrorField("failure_code")?.let(StripeFailureCode::getFromCode) ?: StripeFailureCode.getFromCode(errorCode)
 
       if (failureCode is StripeFailureCode.Known) {
         throw StripeError.PostError.Failed(response.code, failureCode)
@@ -342,44 +347,25 @@ class StripeApi(
     }
   }
 
-  private fun parseErrorCode(body: String?): String? {
+  private fun parseErrorObject(body: String?): JSONObject? {
     if (body == null) {
-      Log.d(TAG, "parseErrorCode: No body.", true)
+      Log.d(TAG, "parseErrorObject: No body.", true)
       return null
     }
 
     return try {
-      JSONObject(body).getJSONObject("error").getString("code")
+      JSONObject(body).getJSONObject("error")
     } catch (e: Exception) {
-      Log.d(TAG, "parseErrorCode: Failed to parse error.", e, true)
+      Log.d(TAG, "parseErrorObject: Failed to parse error.", e, true)
       null
     }
   }
 
-  private fun parseDeclineCode(body: String?): StripeDeclineCode? {
-    if (body == null) {
-      Log.d(TAG, "parseDeclineCode: No body.", true)
-      return null
-    }
-
+  private fun JSONObject.optErrorField(field: String): String? {
     return try {
-      StripeDeclineCode.getFromCode(JSONObject(body).getJSONObject("error").getString("decline_code"))
+      getString(field)
     } catch (_: Exception) {
-      Log.d(TAG, "parseDeclineCode: Failed to parse decline code.", null, true)
-      null
-    }
-  }
-
-  private fun parseFailureCode(body: String?): StripeFailureCode? {
-    if (body == null) {
-      Log.d(TAG, "parseFailureCode: No body.", true)
-      return null
-    }
-
-    return try {
-      StripeFailureCode.getFromCode(JSONObject(body).getJSONObject("error").getString("failure_code"))
-    } catch (_: Exception) {
-      Log.d(TAG, "parseFailureCode: Failed to parse failure code.", null, true)
+      Log.d(TAG, "optErrorField: Failed to parse $field.", null, true)
       null
     }
   }

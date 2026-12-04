@@ -356,19 +356,24 @@ class NotificationProfileTables(context: Context, databaseHelper: SignalDatabase
     }
   }
 
+  private val storageIds = StorageIdTableDelegate(
+    readableDatabase = { readableDatabase },
+    writableDatabase = { writableDatabase },
+    tableName = NotificationProfileTable.TABLE_NAME,
+    keyColumn = NotificationProfileTable.NOTIFICATION_PROFILE_ID,
+    storageIdColumn = NotificationProfileTable.STORAGE_SERVICE_ID,
+    deletedTimestampColumn = NotificationProfileTable.DELETED_TIMESTAMP_MS,
+    keyFromCursor = { NotificationProfileId.from(it.requireNonNullString(NotificationProfileTable.NOTIFICATION_PROFILE_ID)) },
+    keyToArg = { it.serialize() },
+    wrapStorageId = StorageId::forNotificationProfile
+  )
+
   fun applyStorageIdUpdate(id: NotificationProfileId, storageId: StorageId) {
-    applyStorageIdUpdates(hashMapOf(id to storageId))
+    storageIds.applyStorageIdUpdate(id, storageId)
   }
 
   fun applyStorageIdUpdates(storageIds: Map<NotificationProfileId, StorageId>) {
-    writableDatabase.withinTransaction { db ->
-      storageIds.forEach { (notificationProfileId, storageId) ->
-        db.update(NotificationProfileTable.TABLE_NAME)
-          .values(NotificationProfileTable.STORAGE_SERVICE_ID to Base64.encodeWithPadding(storageId.raw))
-          .where("${NotificationProfileTable.NOTIFICATION_PROFILE_ID} = ?", notificationProfileId.serialize())
-          .run()
-      }
-    }
+    this.storageIds.applyStorageIdUpdates(storageIds)
   }
 
   fun insertNotificationProfileFromStorageSync(notificationProfileRecord: SignalNotificationProfileRecord) {
@@ -464,60 +469,26 @@ class NotificationProfileTables(context: Context, databaseHelper: SignalDatabase
   }
 
   fun getStorageSyncIdsMap(): Map<NotificationProfileId, StorageId> {
-    return readableDatabase
-      .select(NotificationProfileTable.NOTIFICATION_PROFILE_ID, NotificationProfileTable.STORAGE_SERVICE_ID)
-      .from(NotificationProfileTable.TABLE_NAME)
-      .where("${NotificationProfileTable.STORAGE_SERVICE_ID} IS NOT NULL")
-      .run()
-      .readToMap { cursor ->
-        val id = NotificationProfileId.from(cursor.requireNonNullString(NotificationProfileTable.NOTIFICATION_PROFILE_ID))
-        val encodedKey = cursor.requireNonNullString(NotificationProfileTable.STORAGE_SERVICE_ID)
-        val key = Base64.decodeOrThrow(encodedKey)
-        id to StorageId.forNotificationProfile(key)
-      }
+    return storageIds.getStorageSyncIdsMap()
   }
 
   fun getStorageSyncIds(): List<StorageId> {
-    return readableDatabase
-      .select(NotificationProfileTable.STORAGE_SERVICE_ID)
-      .from(NotificationProfileTable.TABLE_NAME)
-      .where("${NotificationProfileTable.STORAGE_SERVICE_ID} IS NOT NULL")
-      .run()
-      .readToList { cursor ->
-        val encodedKey = cursor.requireNonNullString(NotificationProfileTable.STORAGE_SERVICE_ID)
-        val key = Base64.decodeOrThrow(encodedKey)
-        StorageId.forNotificationProfile(key)
-      }.also { Log.i(TAG, "${it.size} profiles have storage ids.") }
+    return storageIds.getStorageSyncIds()
+      .also { Log.i(TAG, "${it.size} profiles have storage ids.") }
   }
 
   /**
    * Removes storageIds from notification profiles that were deleted before [deletedBefore].
    */
   fun removeStorageIdsFromOldDeletedProfiles(deletedBefore: Long): Int {
-    return writableDatabase
-      .update(NotificationProfileTable.TABLE_NAME)
-      .values(NotificationProfileTable.STORAGE_SERVICE_ID to null)
-      .where("${NotificationProfileTable.STORAGE_SERVICE_ID} NOT NULL AND ${NotificationProfileTable.DELETED_TIMESTAMP_MS} > 0 AND ${NotificationProfileTable.DELETED_TIMESTAMP_MS} < ?", deletedBefore)
-      .run()
+    return storageIds.removeStorageIdsFromOldDeleted(deletedBefore)
   }
 
   /**
    * Removes storageIds of profiles that are local only and deleted
    */
   fun removeStorageIdsFromLocalOnlyDeletedProfiles(storageIds: Collection<StorageId>): Int {
-    var updated = 0
-
-    SqlUtil.buildCollectionQuery(NotificationProfileTable.STORAGE_SERVICE_ID, storageIds.map { Base64.encodeWithPadding(it.raw) }, "${NotificationProfileTable.DELETED_TIMESTAMP_MS} > 0 AND")
-      .forEach {
-        updated += writableDatabase.update(
-          NotificationProfileTable.TABLE_NAME,
-          contentValuesOf(NotificationProfileTable.STORAGE_SERVICE_ID to null),
-          it.where,
-          it.whereArgs
-        )
-      }
-
-    return updated
+    return this.storageIds.removeStorageIdsFromLocalOnlyDeleted(storageIds)
   }
 
   override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
@@ -598,11 +569,7 @@ class NotificationProfileTables(context: Context, databaseHelper: SignalDatabase
   }
 
   private fun rotateStorageId(id: Long) {
-    writableDatabase
-      .update(NotificationProfileTable.TABLE_NAME)
-      .values(NotificationProfileTable.STORAGE_SERVICE_ID to Base64.encodeWithPadding(StorageSyncHelper.generateKey()))
-      .where("${NotificationProfileTable.ID} = ?", id)
-      .run()
+    storageIds.rotateStorageIdByColumn(NotificationProfileTable.ID, id)
   }
 
   /**

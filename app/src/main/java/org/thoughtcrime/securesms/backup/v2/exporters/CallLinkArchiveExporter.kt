@@ -11,24 +11,16 @@ import org.signal.archive.proto.CallLink
 import org.signal.core.util.nullIfEmpty
 import org.signal.ringrtc.CallLinkState
 import org.thoughtcrime.securesms.backup.v2.ArchiveRecipient
+import org.thoughtcrime.securesms.backup.v2.exporters.CursorArchiveExporter
 import org.thoughtcrime.securesms.backup.v2.util.clampToValidBackupRange
 import org.thoughtcrime.securesms.database.CallLinkTable
-import java.io.Closeable
 
 /**
- * Provides a nice iterable interface over a [RecipientTable] cursor, converting rows to [BackupRecipient]s.
+ * Provides a nice iterable interface over a [CallLinkTable] cursor, converting rows to [ArchiveRecipient]s.
  * Important: Because this is backed by a cursor, you must close it. It's recommended to use `.use()` or try-with-resources.
  */
-class CallLinkArchiveExporter(private val cursor: Cursor) : Iterator<ArchiveRecipient>, Closeable {
-  override fun hasNext(): Boolean {
-    return cursor.count > 0 && !cursor.isLast
-  }
-
-  override fun next(): ArchiveRecipient {
-    if (!cursor.moveToNext()) {
-      throw NoSuchElementException()
-    }
-
+class CallLinkArchiveExporter(cursor: Cursor) : CursorArchiveExporter<ArchiveRecipient>(cursor) {
+  override fun readCurrentRow(): ArchiveRecipient {
     val callLink = CallLinkTable.CallLinkDeserializer.deserialize(cursor)
     val expirationTime = try {
       callLink.state.expiration.toEpochMilli()
@@ -46,10 +38,6 @@ class CallLinkArchiveExporter(private val cursor: Cursor) : Iterator<ArchiveReci
         restrictions = callLink.state.restrictions.toRemote()
       )
     )
-  }
-
-  override fun close() {
-    cursor.close()
   }
 }
 

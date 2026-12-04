@@ -6,15 +6,12 @@
 package org.thoughtcrime.securesms.contactshare
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -24,6 +21,7 @@ import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.compose.CollectActions
 import org.signal.core.ui.compose.ComposeFragment
 import org.signal.core.ui.viewModel
+import org.signal.core.util.Util
 import org.signal.core.util.concurrent.SignalDispatchers
 import org.signal.core.util.logging.Log
 import org.signal.core.util.requireParcelableCompat
@@ -85,7 +83,7 @@ class SharedContactDetailsFragment : ComposeFragment() {
       SharedContactDetailsAction.Exit -> requireActivity().onBackPressedDispatcher.onBackPressed()
 
       is SharedContactDetailsAction.CopyToClipboard -> {
-        requireContext().getSystemService<ClipboardManager>()?.setPrimaryClip(ClipData.newPlainText(null, action.text))
+        Util.copyToClipboard(requireContext(), action.text)
         toast(R.string.SharedContactDetailsScreen__copied)
       }
 

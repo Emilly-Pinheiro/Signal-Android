@@ -441,58 +441,45 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
     }
   }
 
+  private val storageIds = StorageIdTableDelegate(
+    readableDatabase = { readableDatabase },
+    writableDatabase = { writableDatabase },
+    tableName = ChatFolderTable.TABLE_NAME,
+    keyColumn = ChatFolderTable.CHAT_FOLDER_ID,
+    storageIdColumn = ChatFolderTable.STORAGE_SERVICE_ID,
+    deletedTimestampColumn = ChatFolderTable.DELETED_TIMESTAMP_MS,
+    keyFromCursor = { ChatFolderId.from(it.requireNonNullString(ChatFolderTable.CHAT_FOLDER_ID)) },
+    keyToArg = { it.toString() },
+    wrapStorageId = StorageId::forChatFolder
+  )
+
   /**
    * Saves the new storage id for a chat folder
    */
   fun applyStorageIdUpdate(id: ChatFolderId, storageId: StorageId) {
-    applyStorageIdUpdates(hashMapOf(id to storageId))
+    storageIds.applyStorageIdUpdate(id, storageId)
   }
 
   /**
    * Saves the new storage ids for all the chat folders in the map
    */
   fun applyStorageIdUpdates(storageIds: Map<ChatFolderId, StorageId>) {
-    writableDatabase.withinTransaction { db ->
-      storageIds.forEach { (chatFolderId, storageId) ->
-        db.update(ChatFolderTable.TABLE_NAME)
-          .values(ChatFolderTable.STORAGE_SERVICE_ID to Base64.encodeWithPadding(storageId.raw))
-          .where("${ChatFolderTable.CHAT_FOLDER_ID} = ?", chatFolderId.toString())
-          .run()
-      }
-    }
+    this.storageIds.applyStorageIdUpdates(storageIds)
   }
 
   /**
    * Maps all chat folder ids to storage ids
    */
   fun getStorageSyncIdsMap(): Map<ChatFolderId, StorageId> {
-    return readableDatabase
-      .select(ChatFolderTable.CHAT_FOLDER_ID, ChatFolderTable.STORAGE_SERVICE_ID)
-      .from(ChatFolderTable.TABLE_NAME)
-      .where("${ChatFolderTable.STORAGE_SERVICE_ID} IS NOT NULL")
-      .run()
-      .readToMap { cursor ->
-        val id = ChatFolderId.from(cursor.requireNonNullString(ChatFolderTable.CHAT_FOLDER_ID))
-        val encodedKey = cursor.requireNonNullString(ChatFolderTable.STORAGE_SERVICE_ID)
-        val key = Base64.decodeOrThrow(encodedKey)
-        id to StorageId.forChatFolder(key)
-      }
+    return storageIds.getStorageSyncIdsMap()
   }
 
   /**
    * Returns a list of all the storage ids used in chat folders
    */
   fun getStorageSyncIds(): List<StorageId> {
-    return readableDatabase
-      .select(ChatFolderTable.STORAGE_SERVICE_ID)
-      .from(ChatFolderTable.TABLE_NAME)
-      .where("${ChatFolderTable.STORAGE_SERVICE_ID} IS NOT NULL")
-      .run()
-      .readToList { cursor ->
-        val encodedKey = cursor.requireNonNullString(ChatFolderTable.STORAGE_SERVICE_ID)
-        val key = Base64.decodeOrThrow(encodedKey)
-        StorageId.forChatFolder(key)
-      }.also { Log.i(TAG, "${it.size} folders have storage ids.") }
+    return storageIds.getStorageSyncIds()
+      .also { Log.i(TAG, "${it.size} folders have storage ids.") }
   }
 
   /**
@@ -547,30 +534,14 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
    * Removes storageIds from folders that were deleted before [deletedBefore]. Callers derive that cutoff from the message queue time.
    */
   fun removeStorageIdsFromOldDeletedFolders(deletedBefore: Long): Int {
-    return writableDatabase
-      .update(ChatFolderTable.TABLE_NAME)
-      .values(ChatFolderTable.STORAGE_SERVICE_ID to null)
-      .where("${ChatFolderTable.STORAGE_SERVICE_ID} NOT NULL AND ${ChatFolderTable.DELETED_TIMESTAMP_MS} > 0 AND ${ChatFolderTable.DELETED_TIMESTAMP_MS} < ?", deletedBefore)
-      .run()
+    return storageIds.removeStorageIdsFromOldDeleted(deletedBefore)
   }
 
   /**
    * Removes storageIds of folders from the given collection because those folders are local only and deleted
    */
   fun removeStorageIdsFromLocalOnlyDeletedFolders(storageIds: Collection<StorageId>): Int {
-    var updated = 0
-
-    SqlUtil.buildCollectionQuery(ChatFolderTable.STORAGE_SERVICE_ID, storageIds.map { Base64.encodeWithPadding(it.raw) }, "${ChatFolderTable.DELETED_TIMESTAMP_MS} > 0 AND")
-      .forEach {
-        updated += writableDatabase.update(
-          ChatFolderTable.TABLE_NAME,
-          contentValuesOf(ChatFolderTable.STORAGE_SERVICE_ID to null),
-          it.where,
-          it.whereArgs
-        )
-      }
-
-    return updated
+    return this.storageIds.removeStorageIdsFromLocalOnlyDeleted(storageIds)
   }
 
   /**
@@ -641,11 +612,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
    * Rotates the storage id for a chat folder
    */
   private fun rotateStorageId(id: Long) {
-    writableDatabase
-      .update(ChatFolderTable.TABLE_NAME)
-      .values(ChatFolderTable.STORAGE_SERVICE_ID to Base64.encodeWithPadding(StorageSyncHelper.generateKey()))
-      .where("${ChatFolderTable.ID} = ?", id)
-      .run()
+    storageIds.rotateStorageIdByColumn(ChatFolderTable.ID, id)
   }
 
   /**

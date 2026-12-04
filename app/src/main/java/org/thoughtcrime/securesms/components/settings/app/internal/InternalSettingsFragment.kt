@@ -1,7 +1,5 @@
 package org.thoughtcrime.securesms.components.settings.app.internal
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
 import android.os.Build
@@ -1259,17 +1257,12 @@ class InternalSettingsFragment : DSLSettingsFragment(R.string.preferences__inter
         "Copy"
       ) { _: DialogInterface?, _: Int ->
         val context: Context = AppDependencies.application
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
-        SimpleTask.run<Any?>(
+        SimpleTask.run<String>(
           SignalExecutors.UNBOUNDED,
-          {
-            val tsv = DataExportUtil.createTsv()
-            val clip = ClipData.newPlainText(context.getString(R.string.app_name), tsv)
-            clipboard.setPrimaryClip(clip)
-            null
-          },
-          {
+          { DataExportUtil.createTsv() },
+          { tsv ->
+            Util.writeTextToClipboard(context, context.getString(R.string.app_name), tsv)
             Toast.makeText(
               context,
               "Payments have been copied",

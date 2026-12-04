@@ -26,25 +26,17 @@ import org.thoughtcrime.securesms.database.model.DistributionListId
 import org.thoughtcrime.securesms.database.model.DistributionListPrivacyMode
 import org.thoughtcrime.securesms.database.model.DistributionListRecord
 import org.whispersystems.signalservice.api.push.DistributionId
-import java.io.Closeable
 
 private val TAG = Log.tag(DistributionListArchiveExporter::class)
 
 class DistributionListArchiveExporter(
-  private val cursor: Cursor,
+  cursor: Cursor,
   private val distributionListTables: DistributionListTables,
   private val selfRecipientId: RecipientId,
   private val exportState: ExportState
-) : Iterator<ArchiveRecipient>, Closeable {
+) : CursorArchiveExporter<ArchiveRecipient>(cursor) {
 
-  override fun hasNext(): Boolean {
-    return cursor.count > 0 && !cursor.isLast
-  }
-
-  override fun next(): ArchiveRecipient {
-    if (!cursor.moveToNext()) {
-      throw NoSuchElementException()
-    }
+  override fun readCurrentRow(): ArchiveRecipient {
 
     val id: DistributionListId = DistributionListId.from(cursor.requireLong(DistributionListTables.ListTable.ID))
     val privacyMode: DistributionListPrivacyMode = cursor.requireObject(DistributionListTables.ListTable.PRIVACY_MODE, DistributionListPrivacyMode.Serializer)
@@ -96,10 +88,6 @@ class DistributionListArchiveExporter(
       id = recipientId.toLong(),
       distributionList = distributionListItem
     )
-  }
-
-  override fun close() {
-    cursor.close()
   }
 }
 

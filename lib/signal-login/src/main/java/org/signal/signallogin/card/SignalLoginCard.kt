@@ -40,7 +40,7 @@ import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
 import org.signal.signallogin.R
 import org.signal.signallogin.SignalLoginTestTags
-import org.signal.signallogin.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 import java.util.UUID
 
 /** Aspect ratio of the credential card artwork, so it scales with the available width. */

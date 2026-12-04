@@ -133,6 +133,8 @@ import org.signal.core.ui.compose.keyboard.KeyboardSheetAction
 import org.signal.core.ui.compose.keyboard.KeyboardSheetController
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.getWindowSizeClass
+import org.signal.core.util.OVERRIDE_TRANSITION_CLOSE_COMPAT
+import org.signal.core.util.overrideActivityTransitionCompat
 import org.signal.core.ui.isSplitPane
 import org.signal.core.ui.logging.LoggingFragment
 import org.signal.core.ui.permissions.Permissions
@@ -1325,7 +1327,7 @@ class ConversationFragment :
     }
 
     if (activity?.isFinishing == true) {
-      activity?.overridePendingTransition(R.anim.fade_scale_in, R.anim.slide_to_end)
+      activity?.let { it.overrideActivityTransitionCompat(it.OVERRIDE_TRANSITION_CLOSE_COMPAT, R.anim.fade_scale_in, R.anim.slide_to_end) }
     }
 
     inputPanel.onPause()

@@ -403,15 +403,6 @@ class ArchiveApiV2(
     )
   }
 
-  private fun <T, E : BadRequestError, R> RequestResult<T, E>.map(transform: (T) -> R): RequestResult<R, E> {
-    return when (this) {
-      is RequestResult.Success -> RequestResult.Success(transform(result))
-      is RequestResult.NonSuccess -> this
-      is RequestResult.RetryableNetworkError -> this
-      is RequestResult.ApplicationError -> this
-    }
-  }
-
   private fun UploadForm.toAttachmentUploadForm(): AttachmentUploadForm {
     return AttachmentUploadForm(
       cdn = cdn,

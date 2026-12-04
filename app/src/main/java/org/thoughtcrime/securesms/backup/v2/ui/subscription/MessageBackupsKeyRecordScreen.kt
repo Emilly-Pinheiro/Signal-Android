@@ -87,7 +87,7 @@ import org.thoughtcrime.securesms.backup.v2.ui.warning.RecoveryKeyWarningSheetEv
 import org.thoughtcrime.securesms.components.TemporaryScreenshotSecurity
 import org.thoughtcrime.securesms.components.settings.app.backups.remote.BackupKeyCredentialManagerHandler
 import org.thoughtcrime.securesms.components.settings.app.backups.remote.BackupKeySaveState
-import org.thoughtcrime.securesms.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.signal.core.ui.R as CoreUiR

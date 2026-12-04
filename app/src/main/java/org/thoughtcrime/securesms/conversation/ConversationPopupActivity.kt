@@ -8,6 +8,9 @@ package org.thoughtcrime.securesms.conversation
 import android.os.Bundle
 import android.view.Gravity
 import android.view.WindowManager
+import org.signal.core.util.OVERRIDE_TRANSITION_CLOSE_COMPAT
+import org.signal.core.util.OVERRIDE_TRANSITION_OPEN_COMPAT
+import org.signal.core.util.overrideActivityTransitionCompat
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.v2.ConversationActivity
 
@@ -17,7 +20,7 @@ import org.thoughtcrime.securesms.conversation.v2.ConversationActivity
 class ConversationPopupActivity : ConversationActivity() {
   override fun onPreCreate() {
     super.onPreCreate()
-    overridePendingTransition(R.anim.slide_from_top, R.anim.slide_to_top)
+    overrideActivityTransitionCompat(OVERRIDE_TRANSITION_OPEN_COMPAT, R.anim.slide_from_top, R.anim.slide_to_top)
   }
 
   @Suppress("DEPRECATION")
@@ -46,7 +49,7 @@ class ConversationPopupActivity : ConversationActivity() {
   override fun onPause() {
     super.onPause()
     if (isFinishing) {
-      overridePendingTransition(R.anim.slide_from_top, R.anim.slide_to_top)
+      overrideActivityTransitionCompat(OVERRIDE_TRANSITION_CLOSE_COMPAT, R.anim.slide_from_top, R.anim.slide_to_top)
     }
   }
 }

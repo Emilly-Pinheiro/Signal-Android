@@ -82,7 +82,7 @@ object LocalArchiver {
       val mediaNames: MutableSet<MediaName> = Collections.synchronizedSet(HashSet())
 
       Log.i(TAG, "Starting frame export")
-      BackupRepository.exportForLocalBackup(mainStream, LocalExportProgressListener(), cancellationSignal) { attachment, source ->
+      BackupRepository.exportForLocalBackup(mainStream, LocalExportProgressListener(LocalExportProgress::setEncryptedProgress), cancellationSignal) { attachment, source ->
         if (cancellationSignal() || createFailures.size > MAX_CREATE_FAILURES) {
           return@exportForLocalBackup
         }
@@ -165,7 +165,7 @@ object LocalArchiver {
 
       val mainFile = directory.createFile("application/octet-stream", "main.jsonl")
         ?: return ArchiveResult.failure(ArchiveFailure.MainStream)
-      val progressListener = LocalPlaintextExportProgressListener()
+      val progressListener = LocalExportProgressListener(LocalExportProgress::setPlaintextProgress)
       val attachments = contentResolver.openOutputStream(mainFile.uri)?.use { mainStream ->
         BackupRepository.exportForLocalPlaintextArchive(
           outputStream = mainStream,
@@ -360,53 +360,55 @@ object LocalArchiver {
     data class VersionMismatch(val backupVersion: Int, val supportedVersion: Int) : RestoreFailure
   }
 
-  private class LocalExportProgressListener : BackupRepository.ExportProgressListener {
+  private class LocalExportProgressListener(
+    private val postProgress: (LocalBackupCreationProgress) -> Unit
+  ) : BackupRepository.ExportProgressListener {
     private var lastVerboseUpdate: Long = 0
 
     override fun onAccount() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.ACCOUNT)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.ACCOUNT)))
     }
 
     override fun onRecipient() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.RECIPIENT)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.RECIPIENT)))
     }
 
     override fun onThread() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.THREAD)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.THREAD)))
     }
 
     override fun onCall() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CALL)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CALL)))
     }
 
     override fun onInstalledStickerPack() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.INSTALLED_STICKER_PACK)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.INSTALLED_STICKER_PACK)))
     }
 
     override fun onNotificationProfile() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.NOTIFICATION_PROFILE)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.NOTIFICATION_PROFILE)))
     }
 
     override fun onChatFolder() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CHAT_FOLDER)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CHAT_FOLDER)))
     }
 
     override fun onFavoriteStickerList() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.FAVORITE_STICKER_LIST)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.FAVORITE_STICKER_LIST)))
     }
 
     override fun onHiddenStickerPack() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.HIDDEN_STICKER_PACK)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.HIDDEN_STICKER_PACK)))
     }
 
     override fun onMessage(currentProgress: Long, approximateCount: Long) {
       if (shouldThrottle(currentProgress >= approximateCount)) return
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.MESSAGE, frameExportCount = currentProgress, frameTotalCount = approximateCount)))
+      postProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.MESSAGE, frameExportCount = currentProgress, frameTotalCount = approximateCount)))
     }
 
     override fun onAttachment(currentProgress: Long, totalCount: Long) {
       if (shouldThrottle(currentProgress >= totalCount)) return
-      post(LocalBackupCreationProgress(transferring = LocalBackupCreationProgress.Transferring(completed = currentProgress, total = totalCount, mediaPhase = true)))
+      postProgress(LocalBackupCreationProgress(transferring = LocalBackupCreationProgress.Transferring(completed = currentProgress, total = totalCount, mediaPhase = true)))
     }
 
     private fun shouldThrottle(forceUpdate: Boolean): Boolean {
@@ -416,73 +418,6 @@ object LocalArchiver {
         return false
       }
       return true
-    }
-
-    private fun post(progress: LocalBackupCreationProgress) {
-      LocalExportProgress.setEncryptedProgress(progress)
-    }
-  }
-
-  private class LocalPlaintextExportProgressListener : BackupRepository.ExportProgressListener {
-    private var lastVerboseUpdate: Long = 0
-
-    override fun onAccount() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.ACCOUNT)))
-    }
-
-    override fun onRecipient() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.RECIPIENT)))
-    }
-
-    override fun onThread() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.THREAD)))
-    }
-
-    override fun onCall() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CALL)))
-    }
-
-    override fun onInstalledStickerPack() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.INSTALLED_STICKER_PACK)))
-    }
-
-    override fun onNotificationProfile() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.NOTIFICATION_PROFILE)))
-    }
-
-    override fun onChatFolder() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.CHAT_FOLDER)))
-    }
-
-    override fun onFavoriteStickerList() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.FAVORITE_STICKER_LIST)))
-    }
-
-    override fun onHiddenStickerPack() {
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.HIDDEN_STICKER_PACK)))
-    }
-
-    override fun onMessage(currentProgress: Long, approximateCount: Long) {
-      if (shouldThrottle(currentProgress >= approximateCount)) return
-      post(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.MESSAGE, frameExportCount = currentProgress, frameTotalCount = approximateCount)))
-    }
-
-    override fun onAttachment(currentProgress: Long, totalCount: Long) {
-      if (shouldThrottle(currentProgress >= totalCount)) return
-      post(LocalBackupCreationProgress(transferring = LocalBackupCreationProgress.Transferring(completed = currentProgress, total = totalCount, mediaPhase = true)))
-    }
-
-    private fun shouldThrottle(forceUpdate: Boolean): Boolean {
-      val now = System.currentTimeMillis()
-      if (forceUpdate || lastVerboseUpdate > now || lastVerboseUpdate + 1000 < now) {
-        lastVerboseUpdate = now
-        return false
-      }
-      return true
-    }
-
-    private fun post(progress: LocalBackupCreationProgress) {
-      LocalExportProgress.setPlaintextProgress(progress)
     }
   }
 }

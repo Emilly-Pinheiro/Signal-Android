@@ -7,7 +7,6 @@ package org.signal.network.rest
 
 import okhttp3.Call
 import okhttp3.ConnectionPool
-import okhttp3.ConnectionSpec
 import okhttp3.Credentials
 import okhttp3.Dispatcher
 import okhttp3.Dns
@@ -33,23 +32,17 @@ import org.signal.network.config.SignalServiceConfiguration
 import org.signal.network.config.SignalUrl
 import org.signal.network.rest.RequestSpec.Host
 import org.signal.network.util.JsonUtil
-import org.signal.network.util.Tls12SocketFactory
-import org.signal.network.util.TlsProxySocketFactory
 import org.whispersystems.signalservice.api.messages.AttachmentTransferProgress
 import org.whispersystems.signalservice.api.messages.SignalServiceAttachment.ProgressListener
+import org.whispersystems.signalservice.api.newOkHttpClientBuilder
 import org.whispersystems.signalservice.api.push.SignalServiceAddress
 import org.whispersystems.signalservice.api.util.CredentialsProvider
-import org.whispersystems.signalservice.internal.util.BlacklistingTrustManager
 import java.io.IOException
 import java.io.OutputStream
-import java.security.KeyManagementException
-import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
 import java.util.Optional
 import java.util.Random
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.X509TrustManager
 import kotlin.jvm.Throws
 import kotlin.reflect.KClass
 
@@ -110,31 +103,10 @@ class SignalRestClient @JvmOverloads constructor(
       dns: Optional<Dns>,
       proxy: Optional<SignalProxy>
     ): OkHttpClient {
-      try {
-        val trustManagers = BlacklistingTrustManager.createFor(url.trustStore)
-        val sslContext = SSLContext.getInstance("TLS").apply { init(null, trustManagers, null) }
-
-        val builder = OkHttpClient.Builder()
-          .sslSocketFactory(Tls12SocketFactory(sslContext.socketFactory), trustManagers[0] as X509TrustManager)
-          .connectionSpecs(url.connectionSpecs.orElse(listOf(ConnectionSpec.RESTRICTED_TLS))!!)
-          .dns(dns.orElse(Dns.SYSTEM)!!)
-          .connectionPool(ConnectionPool(5, 45, TimeUnit.SECONDS))
-          .dispatcher(Dispatcher().apply { maxRequestsPerHost = 32 })
-
-        if (proxy.isPresent) {
-          builder.socketFactory(TlsProxySocketFactory(proxy.get().host, proxy.get().port, dns))
-        }
-
-        for (interceptor in interceptors) {
-          builder.addInterceptor(interceptor)
-        }
-
-        return builder.build()
-      } catch (e: NoSuchAlgorithmException) {
-        throw AssertionError(e)
-      } catch (e: KeyManagementException) {
-        throw AssertionError(e)
-      }
+      return url.newOkHttpClientBuilder(interceptors, dns, proxy)
+        .connectionPool(ConnectionPool(5, 45, TimeUnit.SECONDS))
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 32 })
+        .build()
     }
   }
 

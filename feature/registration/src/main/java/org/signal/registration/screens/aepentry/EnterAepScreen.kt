@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -65,7 +64,7 @@ import org.signal.passwordmanager.SignalCredentialManager
 import org.signal.passwordmanager.compose.attachPasswordAutoFillHelper
 import org.signal.passwordmanager.compose.passwordAutoFillHelper
 import org.signal.registration.R
-import org.signal.registration.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 import org.signal.registration.screens.OnePaneRegistrationScaffold
 import org.signal.registration.screens.RegistrationScaffold
 import org.signal.registration.screens.TwoPaneRegistrationScaffold
@@ -406,21 +405,15 @@ private fun NoRecoveryKeyButton(onEvent: (EnterAepEvents) -> Unit, modifier: Mod
 
 @Composable
 private fun NextButton(state: EnterAepState, onEvent: (EnterAepEvents) -> Unit, modifier: Modifier = Modifier) {
-  Buttons.LargeTonal(
-    modifier = modifier.testTag(TestTags.ENTER_AEP_NEXT_BUTTON),
-    enabled = state.recoveryKey.isValid && state.recoveryKey.error == null && !state.isRegistering,
-    onClick = { onEvent(EnterAepEvents.Submit) }
-  ) {
-    if (state.isRegistering) {
-      CircularProgressIndicator(
-        modifier = Modifier.size(24.dp),
-        strokeWidth = 3.dp,
-        color = MaterialTheme.colorScheme.primary
-      )
-    } else {
-      Text(text = stringResource(R.string.LocalBackupRestoreScreen__next))
-    }
-  }
+  Buttons.LargeTonalProgress(
+    text = stringResource(R.string.LocalBackupRestoreScreen__next),
+    onClick = { onEvent(EnterAepEvents.Submit) },
+    inProgress = state.isRegistering,
+    enabled = state.recoveryKey.isValid && state.recoveryKey.error == null,
+    spinnerSize = 24.dp,
+    spinnerStrokeWidth = 3.dp,
+    modifier = modifier.testTag(TestTags.ENTER_AEP_NEXT_BUTTON)
+  )
 }
 
 /**

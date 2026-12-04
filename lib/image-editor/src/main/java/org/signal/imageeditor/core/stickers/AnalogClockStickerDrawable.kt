@@ -2,14 +2,10 @@ package org.signal.imageeditor.core.stickers
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
-import android.os.SystemClock
+import androidx.annotation.DrawableRes
 import androidx.appcompat.content.res.AppCompatResources
-import org.signal.core.util.toLocalDateTime
 import org.signal.imageeditor.R
 import java.time.LocalDateTime
 import kotlin.math.min
@@ -19,28 +15,26 @@ import kotlin.math.roundToInt
  * Animatable drawable of an analog clock. You can set a time, or start the animation to animate
  * the current time.
  */
-class AnalogClockStickerDrawable(val context: Context) : Drawable(), Animatable {
+class AnalogClockStickerDrawable(context: Context) : ClockStickerDrawable<AnalogClockStickerDrawable.Style>(context, Style.STANDARD) {
 
-  private var clockFace: Drawable = AppCompatResources.getDrawable(context, R.drawable.clock_face_1)!!
-  private var minuteHand: Drawable = AppCompatResources.getDrawable(context, R.drawable.clock_minute_hand_1)!!
-  private var hourHand: Drawable = AppCompatResources.getDrawable(context, R.drawable.clock_hour_hand_1)!!
+  private lateinit var clockFace: Drawable
+  private lateinit var minuteHand: Drawable
+  private lateinit var hourHand: Drawable
   private var clockCenter: Drawable? = null
 
   /** Percentage of hour hand height that should shoot past the center point **/
-  private var hourOffset = 0.28f
+  private var hourOffset = 0f
 
   /** Percentage of minute hand height that should shoot past the center point **/
-  private var minuteOffset = 0.2f
+  private var minuteOffset = 0f
 
-  private var animating = false
-  private var displayStyle = Style.STANDARD
+  init {
+    applyStyle(Style.STANDARD)
+  }
 
-  private var time: Long? = null
-
-  override fun draw(canvas: Canvas) {
+  override fun drawClock(canvas: Canvas, now: LocalDateTime) {
     clockFace.draw(canvas)
 
-    val now = time?.toLocalDateTime() ?: LocalDateTime.now()
     val hourDeg = computeHourRotationDeg(now)
     val minuteDeg = computeMinuteRotationDeg(now)
 
@@ -54,83 +48,21 @@ class AnalogClockStickerDrawable(val context: Context) : Drawable(), Animatable 
     minuteHand.draw(canvas)
     canvas.restore()
 
-    if (animating) {
-      scheduleSelf(this::invalidateSelf, SystemClock.uptimeMillis() + 1000)
-    }
-
     clockCenter?.draw(canvas)
   }
 
   fun nextFace() {
-    setStyle(displayStyle.next())
+    setStyle(getStyle().next())
   }
 
-  fun setStyle(style: Style) {
-    displayStyle = style
-    when (displayStyle) {
-      Style.STANDARD -> clockFace1()
-      Style.BLOCKY -> clockFace2()
-      Style.LIGHT -> clockFace3()
-      Style.GREEN -> clockFace4()
-    }
-    onBoundsChange(bounds)
-  }
+  override fun applyStyle(style: Style) {
+    clockFace = AppCompatResources.getDrawable(context, style.faceRes)!!
+    minuteHand = AppCompatResources.getDrawable(context, style.minuteHandRes)!!
+    hourHand = AppCompatResources.getDrawable(context, style.hourHandRes)!!
+    clockCenter = style.centerCoverRes?.let { AppCompatResources.getDrawable(context, it) }
 
-  fun getStyle(): Style {
-    return displayStyle
-  }
-
-  fun setTime(newTime: Long?) {
-    time = newTime
-    invalidateSelf()
-  }
-
-  private fun clockFace1() {
-    clockFace = AppCompatResources.getDrawable(context, R.drawable.clock_face_1)!!
-    minuteHand = AppCompatResources.getDrawable(context, R.drawable.clock_minute_hand_1)!!
-    hourHand = AppCompatResources.getDrawable(context, R.drawable.clock_hour_hand_1)!!
-    clockCenter = null
-
-    hourOffset = 0.28f
-    minuteOffset = 0.2f
-  }
-
-  private fun clockFace2() {
-    clockFace = AppCompatResources.getDrawable(context, R.drawable.clock_face_2)!!
-    minuteHand = AppCompatResources.getDrawable(context, R.drawable.clock_minute_hand_2)!!
-    hourHand = AppCompatResources.getDrawable(context, R.drawable.clock_hour_hand_2)!!
-    clockCenter = null
-
-    hourOffset = 0.238f
-    minuteOffset = 0.1623f
-  }
-
-  private fun clockFace3() {
-    clockFace = AppCompatResources.getDrawable(context, R.drawable.clock_face_3)!!
-    minuteHand = AppCompatResources.getDrawable(context, R.drawable.clock_minute_hand_3)!!
-    hourHand = AppCompatResources.getDrawable(context, R.drawable.clock_hour_hand_3)!!
-    clockCenter = null
-
-    hourOffset = 0f
-    minuteOffset = 0f
-  }
-
-  private fun clockFace4() {
-    clockFace = AppCompatResources.getDrawable(context, R.drawable.clock_face_4)!!
-    minuteHand = AppCompatResources.getDrawable(context, R.drawable.clock_minute_hand_4)!!
-    hourHand = AppCompatResources.getDrawable(context, R.drawable.clock_hour_hand_4)!!
-    clockCenter = AppCompatResources.getDrawable(context, R.drawable.clock_center_cover_4)
-
-    hourOffset = 0f
-    minuteOffset = 0f
-  }
-
-  override fun setAlpha(alpha: Int) = Unit
-
-  override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-
-  override fun getOpacity(): Int {
-    return PixelFormat.TRANSLUCENT
+    hourOffset = style.hourOffset
+    minuteOffset = style.minuteOffset
   }
 
   override fun onBoundsChange(bounds: Rect) {
@@ -174,20 +106,6 @@ class AnalogClockStickerDrawable(val context: Context) : Drawable(), Animatable 
     return clockFace.intrinsicHeight
   }
 
-  override fun start() {
-    animating = true
-    invalidateSelf()
-  }
-
-  override fun stop() {
-    animating = false
-    unscheduleSelf(this::invalidateSelf)
-  }
-
-  override fun isRunning(): Boolean {
-    return animating
-  }
-
   private fun computeHourRotationDeg(localDateTime: LocalDateTime): Float {
     val hour = localDateTime.hour % 12
     val minute = localDateTime.minute
@@ -203,16 +121,22 @@ class AnalogClockStickerDrawable(val context: Context) : Drawable(), Animatable 
     return 360f * (minute + (seconds / 60f)) / 60f
   }
 
-  enum class Style(val type: Int) {
-    STANDARD(0),
-    BLOCKY(1),
-    LIGHT(2),
-    GREEN(3);
+  enum class Style(
+    override val type: Int,
+    @DrawableRes internal val faceRes: Int,
+    @DrawableRes internal val minuteHandRes: Int,
+    @DrawableRes internal val hourHandRes: Int,
+    @DrawableRes internal val centerCoverRes: Int?,
+    internal val hourOffset: Float,
+    internal val minuteOffset: Float
+  ) : ClockStickerStyle<Style> {
+    STANDARD(0, R.drawable.clock_face_1, R.drawable.clock_minute_hand_1, R.drawable.clock_hour_hand_1, null, 0.28f, 0.2f),
+    BLOCKY(1, R.drawable.clock_face_2, R.drawable.clock_minute_hand_2, R.drawable.clock_hour_hand_2, null, 0.238f, 0.1623f),
+    LIGHT(2, R.drawable.clock_face_3, R.drawable.clock_minute_hand_3, R.drawable.clock_hour_hand_3, null, 0f, 0f),
+    GREEN(3, R.drawable.clock_face_4, R.drawable.clock_minute_hand_4, R.drawable.clock_hour_hand_4, R.drawable.clock_center_cover_4, 0f, 0f);
 
-    fun next(): Style {
-      val values = entries.toTypedArray()
-
-      return values[(values.indexOf(this) + 1) % values.size]
+    override fun next(): Style {
+      return entries[(ordinal + 1) % entries.size]
     }
 
     companion object {

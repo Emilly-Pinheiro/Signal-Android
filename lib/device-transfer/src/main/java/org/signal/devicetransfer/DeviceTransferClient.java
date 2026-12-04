@@ -4,22 +4,15 @@ import android.content.Context;
 import android.net.NetworkInfo;
 import android.net.wifi.p2p.WifiP2pDevice;
 import android.net.wifi.p2p.WifiP2pInfo;
-import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Message;
 
 import androidx.annotation.AnyThread;
-import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-import org.signal.core.util.ThreadUtil;
-import org.signal.core.util.concurrent.SignalExecutors;
-import org.signal.core.util.eventbus.EventBus;
 import org.signal.core.util.logging.Log;
 
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Encapsulates the logic to find and establish a WiFi Direct connection with another
@@ -39,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>Retry connecting to the server until successful, disconnected from WiFi Direct network, or told to stop.</li>
  * </ul>
  */
-final class DeviceTransferClient implements Handler.Callback {
+final class DeviceTransferClient extends DeviceTransferEndpoint {
 
   private static final String TAG = Log.tag(DeviceTransferClient.class);
 
@@ -54,105 +47,22 @@ final class DeviceTransferClient implements Handler.Callback {
   private static final int SET_VERIFIED               = 8;
   private static final int NETWORK_CONNECTION_CHANGED = 9;
 
-  private final Context                     context;
-  private       int                         remotePort;
-  private       HandlerThread               commandAndControlThread;
-  private final Handler                     handler;
-  private final ClientTask                  clientTask;
-  private final ShutdownCallback            shutdownCallback;
-  private       WifiDirect                  wifiDirect;
-  private       NetworkClientThread         clientThread;
-  private final Runnable                    autoRestart;
-  private       IpExchange.IpExchangeThread ipExchangeThread;
-
-  private final AtomicBoolean started = new AtomicBoolean(false);
-  private final AtomicBoolean stopped = new AtomicBoolean(false);
-
-  private boolean  terminated;
-  private Runnable onStopped;
-
-  private static void update(@NonNull TransferStatus transferStatus) {
-    Log.d(TAG, "transferStatus: " + transferStatus.getTransferMode().name());
-    EventBus.getDefault().postSticky(transferStatus);
-  }
+  private       int                 remotePort;
+  private final ClientTask          clientTask;
+  private       NetworkClientThread clientThread;
+  private final Runnable            autoRestart;
 
   @AnyThread
   public DeviceTransferClient(@NonNull Context context,
                               @NonNull ClientTask clientTask,
                               @Nullable ShutdownCallback shutdownCallback)
   {
-    this.context                 = context;
-    this.clientTask              = clientTask;
-    this.shutdownCallback        = shutdownCallback;
-    this.commandAndControlThread = SignalExecutors.getAndStartHandlerThread("client-cnc", ThreadUtil.PRIORITY_IMPORTANT_BACKGROUND_THREAD);
-    this.handler                 = new Handler(commandAndControlThread.getLooper(), this);
-    this.autoRestart             = () -> {
+    super(context, TAG, "client-cnc", START_CLIENT, STOP_CLIENT, SET_VERIFIED, shutdownCallback);
+    this.clientTask  = clientTask;
+    this.autoRestart = () -> {
       Log.i(TAG, "Restarting WiFi Direct since we haven't found anything yet and it could be us.");
       handler.sendEmptyMessage(RESTART_CLIENT);
     };
-  }
-
-  @MainThread
-  public void start() {
-    if (started.compareAndSet(false, true)) {
-      update(TransferStatus.ready());
-      handler.sendEmptyMessage(START_CLIENT);
-    }
-  }
-
-  @MainThread
-  public void stop(@NonNull Runnable onStopped) {
-    if (terminated) {
-      ThreadUtil.postToMain(onStopped);
-      return;
-    }
-
-    this.onStopped = onStopped;
-
-    if (stopped.compareAndSet(false, true)) {
-      handler.sendEmptyMessage(STOP_CLIENT);
-    }
-  }
-
-  @MainThread
-  public void setVerified(boolean isVerified) {
-    if (!stopped.get()) {
-      handler.sendMessage(handler.obtainMessage(SET_VERIFIED, isVerified));
-    }
-  }
-
-  private void shutdown() {
-    stopIpExchange();
-    stopNetworkClient();
-    stopWifiDirect();
-
-    if (commandAndControlThread != null) {
-      Log.i(TAG, "Shutting down command and control");
-      commandAndControlThread.quit();
-      commandAndControlThread.interrupt();
-      commandAndControlThread = null;
-    }
-
-    EventBus.getDefault().removeStickyEvent(TransferStatus.class);
-
-    ThreadUtil.postToMain(this::onTerminated);
-  }
-
-  @MainThread
-  private void onTerminated() {
-    terminated = true;
-    if (onStopped != null) {
-      Runnable callback = onStopped;
-      onStopped = null;
-      callback.run();
-    }
-  }
-
-  private void internalShutdown() {
-    shutdown();
-    if (shutdownCallback != null) {
-      ThreadUtil.postToMain(shutdownCallback::shutdown);
-    }
   }
 
   @Override
@@ -230,14 +140,7 @@ final class DeviceTransferClient implements Handler.Callback {
       update(TransferStatus.discovery());
       handler.postDelayed(autoRestart, TimeUnit.SECONDS.toMillis(15));
     } catch (WifiDirectUnavailableException e) {
-      Log.e(TAG, e);
-      internalShutdown();
-      if (e.getReason() == WifiDirectUnavailableException.Reason.CHANNEL_INITIALIZATION ||
-          e.getReason() == WifiDirectUnavailableException.Reason.WIFI_P2P_MANAGER) {
-        update(TransferStatus.unavailable());
-      } else {
-        update(TransferStatus.failed());
-      }
+      handleWifiDirectUnavailable(e);
     }
   }
 
@@ -255,14 +158,10 @@ final class DeviceTransferClient implements Handler.Callback {
     }
   }
 
-  private void stopWifiDirect() {
+  @Override
+  protected void stopWifiDirect() {
     handler.removeCallbacks(autoRestart);
-
-    if (wifiDirect != null) {
-      Log.i(TAG, "Shutting down WiFi Direct");
-      wifiDirect.shutdown();
-      wifiDirect = null;
-    }
+    super.stopWifiDirect();
   }
 
   private void startNetworkClient(@NonNull String serverHostAddress) {
@@ -280,15 +179,15 @@ final class DeviceTransferClient implements Handler.Callback {
     clientThread.start();
   }
 
+  @Override
+  protected void stopNetworkThread() {
+    stopNetworkClient();
+  }
+
   private void stopNetworkClient() {
     if (clientThread != null) {
       Log.i(TAG, "Shutting down ClientThread");
-      clientThread.shutdown();
-      try {
-        clientThread.join(TimeUnit.SECONDS.toMillis(1));
-      } catch (InterruptedException e) {
-        Log.i(TAG, "Client thread took too long to shutdown", e);
-      }
+      stopThread(clientThread, clientThread::shutdown, "Client thread");
       clientThread = null;
     }
   }
@@ -349,18 +248,6 @@ final class DeviceTransferClient implements Handler.Callback {
 
   private void startIpExchange(@NonNull String groupOwnerHostAddress) {
     ipExchangeThread = IpExchange.getIp(groupOwnerHostAddress, remotePort, handler, IP_EXCHANGE_SUCCESS);
-  }
-
-  private void stopIpExchange() {
-    if (ipExchangeThread != null) {
-      ipExchangeThread.shutdown();
-      try {
-        ipExchangeThread.join(TimeUnit.SECONDS.toMillis(1));
-      } catch (InterruptedException e) {
-        Log.i(TAG, "IP Exchange thread took too long to shutdown", e);
-      }
-      ipExchangeThread = null;
-    }
   }
 
   private void ipExchangeSuccessful(@NonNull String host) {

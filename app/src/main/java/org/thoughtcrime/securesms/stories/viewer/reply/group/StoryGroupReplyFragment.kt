@@ -1,6 +1,5 @@
 package org.thoughtcrime.securesms.stories.viewer.reply.group
 
-import android.content.ClipData
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -19,7 +18,7 @@ import io.reactivex.rxjava3.kotlin.subscribeBy
 import kotlinx.coroutines.launch
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.util.ViewUtil
-import org.signal.core.util.ServiceUtil
+import org.signal.core.util.Util
 import org.signal.core.util.concurrent.LifecycleDisposable
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.getParcelableCompat
@@ -287,8 +286,7 @@ class StoryGroupReplyFragment :
   }
 
   private fun onCopyClick(textToCopy: CharSequence) {
-    val clipData = ClipData.newPlainText(requireContext().getString(R.string.app_name), textToCopy)
-    ServiceUtil.getClipboardManager(requireContext()).setPrimaryClip(clipData)
+    Util.copyToClipboard(requireContext(), textToCopy)
     Toast.makeText(requireContext(), R.string.StoryGroupReplyFragment__copied_to_clipboard, Toast.LENGTH_SHORT).show()
   }
 

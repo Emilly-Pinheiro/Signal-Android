@@ -35,6 +35,7 @@ import org.signal.network.rest.RequestSpec
 import org.signal.network.rest.RestStatusCodeError
 import org.signal.network.rest.SignalRestClient
 import org.signal.network.rest.bodyString
+import org.signal.network.rest.retryAfter
 import org.signal.network.rest.toTypedResult
 import java.net.URLEncoder
 import java.util.Locale
@@ -91,7 +92,7 @@ class RegistrationApiV2(
       mapError = { error ->
         when (error.statusCode) {
           422 -> CreateSessionError.InvalidRequest(error.bodyString())
-          429 -> CreateSessionError.RateLimited(error.retryAfter())
+          429 -> CreateSessionError.RateLimited(error.retryAfterOrZero())
           else -> null
         }
       }
@@ -172,7 +173,7 @@ class RegistrationApiV2(
           403 -> UpdateSessionError.TokenNotAccepted(error.bodyString())
           404 -> UpdateSessionError.SessionNotFound(error.bodyString())
           409 -> UpdateSessionError.RejectedUpdate(error.bodyString())
-          429 -> UpdateSessionError.RateLimited(error.retryAfter(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
+          429 -> UpdateSessionError.RateLimited(error.retryAfterOrZero(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
           else -> null
         }
       }
@@ -231,7 +232,7 @@ class RegistrationApiV2(
           404 -> RequestVerificationCodeError.SessionNotFound(error.bodyString())
           409 -> RequestVerificationCodeError.MissingRequestInformationOrAlreadyVerified(SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
           418 -> RequestVerificationCodeError.CouldNotFulfillWithRequestedTransport(SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
-          429 -> RequestVerificationCodeError.RateLimited(error.retryAfter(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
+          429 -> RequestVerificationCodeError.RateLimited(error.retryAfterOrZero(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
           440 -> RequestVerificationCodeError.ThirdPartyServiceError(SignalJson.json.decodeFromString<ThirdPartyServiceErrorResponse>(error.bodyString()))
           else -> null
         }
@@ -266,7 +267,7 @@ class RegistrationApiV2(
           400 -> SubmitVerificationCodeError.InvalidSessionIdOrVerificationCode(error.bodyString())
           404 -> SubmitVerificationCodeError.SessionNotFound(error.bodyString())
           409 -> SubmitVerificationCodeError.SessionAlreadyVerifiedOrNoCodeRequested(SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
-          429 -> SubmitVerificationCodeError.RateLimited(error.retryAfter(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
+          429 -> SubmitVerificationCodeError.RateLimited(error.retryAfterOrZero(), SignalJson.json.decodeFromString<SessionMetadata>(error.bodyString()))
           else -> null
         }
       }
@@ -382,7 +383,7 @@ class RegistrationApiV2(
           403 -> RegisterAccountError.RegistrationRecoveryPasswordIncorrect(error.bodyString())
           409 -> RegisterAccountError.DeviceTransferPossible
           423 -> RegisterAccountError.RegistrationLock(SignalJson.json.decodeFromString<RegistrationLockResponse>(error.bodyString()))
-          429 -> RegisterAccountError.RateLimited(error.retryAfter())
+          429 -> RegisterAccountError.RateLimited(error.retryAfterOrZero())
           441 -> RegisterAccountError.TwoFactorRequired(SignalJson.json.decodeFromString<MfaFailureResponse>(error.bodyString()))
           499 -> RegisterAccountError.PostQuantumRatchetRequired
           else -> null
@@ -447,7 +448,7 @@ class RegistrationApiV2(
           403 -> CreateLoginReceiptCredentialError.MustBeUnauthenticated
           404 -> CreateLoginReceiptCredentialError.PurchaseNotFound
           409 -> CreateLoginReceiptCredentialError.AlreadyRedeemed
-          429 -> CreateLoginReceiptCredentialError.RateLimited(error.retryAfter())
+          429 -> CreateLoginReceiptCredentialError.RateLimited(error.retryAfterOrZero())
           else -> null
         }
       }
@@ -481,7 +482,7 @@ class RegistrationApiV2(
       },
       mapError = { error ->
         when (error.statusCode) {
-          429 -> GetLoginConfigurationError.RateLimited(error.retryAfter())
+          429 -> GetLoginConfigurationError.RateLimited(error.retryAfterOrZero())
           else -> null
         }
       }
@@ -541,7 +542,7 @@ class RegistrationApiV2(
       parseSuccess = { },
       mapError = { error ->
         when (error.statusCode) {
-          429 -> SetRestoreMethodError.RateLimited(error.retryAfter())
+          429 -> SetRestoreMethodError.RateLimited(error.retryAfterOrZero())
           else -> SetRestoreMethodError.InvalidRequest("HTTP ${error.statusCode}")
         }
       }
@@ -599,15 +600,15 @@ class RegistrationApiV2(
           409 -> RegisterAsLinkedDeviceError.MissingCapability
           411 -> RegisterAsLinkedDeviceError.MaxLinkedDevices
           422 -> RegisterAsLinkedDeviceError.InvalidRequest(error.bodyString())
-          429 -> RegisterAsLinkedDeviceError.RateLimited(error.retryAfter())
+          429 -> RegisterAsLinkedDeviceError.RateLimited(error.retryAfterOrZero())
           else -> null
         }
       }
     )
   }
 
-  private fun RestStatusCodeError.retryAfter(): Duration {
-    return headers["retry-after"]?.toLongOrNull()?.seconds ?: 0.seconds
+  private fun RestStatusCodeError.retryAfterOrZero(): Duration {
+    return retryAfter() ?: 0.seconds
   }
 
   /** The service only sometimes includes charge failure details, so a body we can't parse just means we have no details. */
@@ -997,24 +998,6 @@ class RegistrationApiV2(
   private class GcmRegistrationId(
     val gcmRegistrationId: String,
     val webSocketChannel: Boolean
-  )
-
-  @Serializable
-  private class SignedPreKeyEntity(
-    val keyId: Long,
-    @Serializable(with = ECPublicKeyToBase64Serializer::class)
-    val publicKey: ECPublicKey,
-    @Serializable(with = ByteArrayToBase64Serializer::class)
-    val signature: ByteArray
-  )
-
-  @Serializable
-  private class KyberPreKeyEntity(
-    val keyId: Long,
-    @Serializable(with = KEMPublicKeyToBase64Serializer::class)
-    val publicKey: KEMPublicKey,
-    @Serializable(with = ByteArrayToBase64Serializer::class)
-    val signature: ByteArray
   )
 
   sealed class CreateSessionError : BadRequestError {

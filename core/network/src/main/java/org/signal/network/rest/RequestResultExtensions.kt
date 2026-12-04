@@ -9,6 +9,8 @@ import org.signal.libsignal.net.RequestResult
 import org.signal.network.NetworkResult
 import org.signal.network.exceptions.NonSuccessfulResponseCodeException
 import java.io.IOException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Bridge a [RequestResult] (returned by [SignalRestClient]) into the older [NetworkResult] surface
@@ -31,6 +33,11 @@ fun RestStatusCodeError.toNonSuccessfulResponseCodeException(): NonSuccessfulRes
     body,
     headers
   )
+}
+
+/** Parse the `Retry-After` HTTP header (in seconds) from a [RestStatusCodeError], if present and valid. */
+fun RestStatusCodeError.retryAfter(): Duration? {
+  return headers["retry-after"]?.toLongOrNull()?.seconds
 }
 
 /** Convert a [RequestResult] failure into an [IOException]-style throw, matching `NetworkResult.successOrThrow()` shape. */

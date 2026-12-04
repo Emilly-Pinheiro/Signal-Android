@@ -14,7 +14,7 @@ import android.net.Uri
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.core.content.IntentCompat
+import org.signal.core.util.getParcelableArrayListExtraCompat
 import androidx.fragment.app.Fragment
 import org.signal.core.models.media.Media
 import org.signal.core.models.recipients.RecipientId
@@ -177,7 +177,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
     override fun parseResult(resultCode: Int, intent: Intent?): List<Contact> {
       return if (resultCode == Activity.RESULT_OK) {
-        intent?.let { IntentCompat.getParcelableArrayListExtra(intent, ContactShareActivity.KEY_CONTACTS, Contact::class.java) } ?: emptyList()
+        intent?.getParcelableArrayListExtraCompat(ContactShareActivity.KEY_CONTACTS, Contact::class.java) ?: emptyList()
       } else {
         emptyList()
       }

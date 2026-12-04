@@ -38,7 +38,7 @@ import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.signallogin.R
 import org.signal.signallogin.RecoveryKeyGroups
 import org.signal.signallogin.SignalLoginTestTags
-import org.signal.signallogin.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 
 private const val GROUPS_PER_ROW = 4
 

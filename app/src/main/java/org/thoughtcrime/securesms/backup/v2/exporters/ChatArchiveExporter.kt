@@ -22,18 +22,10 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.database.model.databaseprotos.ChatColor
 import org.thoughtcrime.securesms.database.model.databaseprotos.Wallpaper
-import java.io.Closeable
 import kotlin.time.Duration.Companion.seconds
 
-class ChatArchiveExporter(private val cursor: Cursor, private val db: SignalDatabase, private val exportState: ExportState, private val includeImageWallpapers: Boolean) : Iterator<Chat>, Closeable {
-  override fun hasNext(): Boolean {
-    return cursor.count > 0 && !cursor.isLast
-  }
-
-  override fun next(): Chat {
-    if (!cursor.moveToNext()) {
-      throw NoSuchElementException()
-    }
+class ChatArchiveExporter(cursor: Cursor, private val db: SignalDatabase, private val exportState: ExportState, private val includeImageWallpapers: Boolean) : CursorArchiveExporter<Chat>(cursor) {
+  override fun readCurrentRow(): Chat {
 
     val recipientId = cursor.requireLong(ThreadTable.RECIPIENT_ID)
     val isGroup = recipientId in exportState.groupRecipientIds
@@ -78,9 +70,5 @@ class ChatArchiveExporter(private val cursor: Cursor, private val db: SignalData
       notifyForRepliesIfMuted = if (isGroup) RecipientTable.NotificationSetting.toBoolean(RecipientTable.NotificationSetting.fromId(cursor.requireInt(RecipientTable.REPLY_NOTIFICATION_SETTING))) else null,
       showUnreadReminders = RecipientTable.NotificationSetting.toBoolean(RecipientTable.NotificationSetting.fromId(cursor.requireInt(RecipientTable.UNREAD_REMINDER)))
     )
-  }
-
-  override fun close() {
-    cursor.close()
   }
 }

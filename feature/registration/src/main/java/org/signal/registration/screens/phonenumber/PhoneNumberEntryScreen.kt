@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -464,21 +463,15 @@ private fun NextButton(
       Spacer(modifier = Modifier.width(8.dp))
     }
 
-    Buttons.LargeTonal(
+    Buttons.LargeTonalProgress(
+      text = stringResource(R.string.RegistrationActivity_next),
       onClick = { onEvent(PhoneNumberEntryScreenEvents.NextClicked) },
+      inProgress = state.showSpinner,
       enabled = state.isNextEnabled,
+      spinnerSize = 24.dp,
+      spinnerStrokeWidth = 3.dp,
       modifier = Modifier.testTag(TestTags.PHONE_NUMBER_NEXT_BUTTON)
-    ) {
-      if (state.showSpinner) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(24.dp),
-          strokeWidth = 3.dp,
-          color = MaterialTheme.colorScheme.primary
-        )
-      } else {
-        Text(stringResource(R.string.RegistrationActivity_next))
-      }
-    }
+    )
   }
 }
 

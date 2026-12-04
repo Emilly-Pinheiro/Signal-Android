@@ -3,17 +3,11 @@ package org.signal.imageeditor.core.stickers
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorFilter
 import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
-import android.graphics.drawable.Animatable
-import android.graphics.drawable.Drawable
-import android.os.SystemClock
 import android.text.TextPaint
 import android.text.format.DateFormat
-import org.signal.core.util.toLocalDateTime
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -24,10 +18,9 @@ import kotlin.math.min
  * the current time. Supports 12/24 hr time.
  */
 class DigitalClockStickerDrawable(
-  val context: Context,
-  private var displayStyle: Style = Style.LIGHT_NO_BG
-) :
-  Drawable(), Animatable {
+  context: Context,
+  displayStyle: Style = Style.LIGHT_NO_BG
+) : ClockStickerDrawable<DigitalClockStickerDrawable.Style>(context, displayStyle) {
 
   companion object {
     private const val BG_PADDING = 40f
@@ -50,21 +43,18 @@ class DigitalClockStickerDrawable(
   private val digitTypeface = Typeface.createFromAsset(context.assets, "fonts/Hatsuishi-Regular.otf")
 
   private var wrapped = false
-  private var animating = false
   private var scale = 1f
-
-  private var time: Long? = null
 
   private val digitPaint = TextPaint().apply {
     this.typeface = digitTypeface
-    this.textSize = 204f
+    this.textSize = TIME_TEXT_SIZE
     this.textAlign = Paint.Align.LEFT
     this.color = Color.WHITE
   }
 
   private val ampmPaint = TextPaint().apply {
     this.typeface = ampmTypeface
-    this.textSize = 50f
+    this.textSize = AM_PM_TEXT_SIZE
     this.textAlign = Paint.Align.LEFT
     this.color = Color.WHITE
   }
@@ -77,12 +67,11 @@ class DigitalClockStickerDrawable(
     setStyle(displayStyle)
   }
 
-  override fun draw(canvas: Canvas) {
+  override fun drawClock(canvas: Canvas, now: LocalDateTime) {
     val centerX = bounds.exactCenterX()
     val centerY = bounds.exactCenterY()
 
     val timeMetrics = digitPaint.fontMetrics
-    val now = time?.toLocalDateTime() ?: LocalDateTime.now()
     val is24Hours = DateFormat.is24HourFormat(context)
     val timeHeight = timeMetrics.bottom + timeMetrics.top + timeMetrics.leading
     val baseline = centerY - timeHeight / 2f
@@ -91,17 +80,7 @@ class DigitalClockStickerDrawable(
       val timeStr = getHoursString(now)
       val width = digitPaint.measureText(timeStr)
       if (wrapped) {
-        val bgCornerRadius = getBgCornerRadius()
-        val bgPadding = getBgPadding()
-        canvas.drawRoundRect(
-          centerX - width / 2f - bgPadding,
-          baseline + timeMetrics.top - bgPadding,
-          centerX + width / 2f + bgPadding,
-          baseline + timeMetrics.bottom + bgPadding,
-          bgCornerRadius,
-          bgCornerRadius,
-          bgPaint
-        )
+        drawBackgroundBox(canvas, centerX, baseline, width, timeMetrics)
       }
       canvas.drawText(timeStr, centerX, baseline, digitPaint)
     } else {
@@ -114,79 +93,43 @@ class DigitalClockStickerDrawable(
       val totalWidth = timeWidth + amPmWidth + ampmSpacing
 
       if (wrapped) {
-        val bgPadding = getBgPadding()
-        val bgCornerRadius = getBgCornerRadius()
-        canvas.drawRoundRect(
-          centerX - totalWidth / 2f - bgPadding,
-          baseline + timeMetrics.top - bgPadding,
-          centerX + totalWidth / 2f + bgPadding,
-          baseline + timeMetrics.bottom + bgPadding,
-          bgCornerRadius,
-          bgCornerRadius,
-          bgPaint
-        )
+        drawBackgroundBox(canvas, centerX, baseline, totalWidth, timeMetrics)
       }
 
       canvas.drawText(timeStr, centerX - totalWidth / 2f, baseline, digitPaint)
       canvas.drawText(amPmStr, centerX + ampmSpacing + timeWidth - (totalWidth / 2f), baseline, ampmPaint)
     }
+  }
 
-    if (animating) {
-      scheduleSelf(this::invalidateSelf, SystemClock.uptimeMillis() + 1000)
-    }
+  private fun drawBackgroundBox(
+    canvas: Canvas,
+    centerX: Float,
+    baseline: Float,
+    contentWidth: Float,
+    timeMetrics: Paint.FontMetrics
+  ) {
+    val bgPadding = getBgPadding()
+    val bgCornerRadius = getBgCornerRadius()
+    canvas.drawRoundRect(
+      centerX - contentWidth / 2f - bgPadding,
+      baseline + timeMetrics.top - bgPadding,
+      centerX + contentWidth / 2f + bgPadding,
+      baseline + timeMetrics.bottom + bgPadding,
+      bgCornerRadius,
+      bgCornerRadius,
+      bgPaint
+    )
   }
 
   fun nextStyle() {
-    setStyle(displayStyle.next())
+    setStyle(getStyle().next())
   }
 
-  fun setStyle(style: Style) {
-    displayStyle = style
-    when (style) {
-      Style.LIGHT_NO_BG -> styleWhiteTextNoBg()
-      Style.DARK_NO_BG -> styleBlackTextNoBg()
-      Style.LIGHT -> styleLightWithBg()
-      Style.DARK -> styleDarkWithBg()
-      Style.DARK_WITH_RED_TEXT -> styleDarkWithRedText()
-    }
-    onBoundsChange(bounds)
-  }
-
-  fun getStyle(): Style {
-    return displayStyle
-  }
-
-  private fun styleWhiteTextNoBg() {
-    digitPaint.color = Color.WHITE
-    ampmPaint.color = Color.WHITE
-    wrapped = false
-  }
-
-  private fun styleBlackTextNoBg() {
-    digitPaint.color = Color.BLACK
-    ampmPaint.color = Color.BLACK
-    wrapped = false
-  }
-
-  private fun styleLightWithBg() {
-    digitPaint.color = Color.WHITE
-    ampmPaint.color = Color.WHITE
-    bgPaint.color = LIGHT_BG_COLOR
-    wrapped = true
-  }
-
-  private fun styleDarkWithBg() {
-    digitPaint.color = Color.WHITE
-    ampmPaint.color = Color.WHITE
-    bgPaint.color = DARK_BG_COLOR
-    wrapped = true
-  }
-
-  private fun styleDarkWithRedText() {
-    digitPaint.color = RED_TEXT_COLOR
-    ampmPaint.color = RED_TEXT_COLOR
-    bgPaint.color = DARK_BG_COLOR
-    wrapped = true
+  override fun applyStyle(style: Style) {
+    digitPaint.color = style.textColor
+    ampmPaint.color = style.textColor
+    style.backgroundColor?.let { bgPaint.color = it }
+    wrapped = style.backgroundColor != null
   }
 
   private fun getBgPadding(): Float {
@@ -209,18 +152,6 @@ class DigitalClockStickerDrawable(
     }
   }
 
-  fun setTime(newTime: Long?) {
-    time = newTime
-    invalidateSelf()
-  }
-
-  override fun setAlpha(alpha: Int) = Unit
-  override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-
-  override fun getOpacity(): Int {
-    return PixelFormat.TRANSLUCENT
-  }
-
   override fun onBoundsChange(bounds: Rect) {
     val dimension = min(bounds.width(), bounds.height())
     scale = (dimension / STICKER_BOX_SIZE) * STICKER_SCALING_ADJUSTMENT
@@ -228,31 +159,19 @@ class DigitalClockStickerDrawable(
     ampmPaint.textSize = scale * AM_PM_TEXT_SIZE
   }
 
-  override fun start() {
-    animating = true
-    invalidateSelf()
-  }
+  enum class Style(
+    override val type: Int,
+    internal val textColor: Int,
+    internal val backgroundColor: Int?
+  ) : ClockStickerStyle<Style> {
+    LIGHT_NO_BG(0, Color.WHITE, null),
+    DARK_NO_BG(1, Color.BLACK, null),
+    LIGHT(2, Color.WHITE, LIGHT_BG_COLOR),
+    DARK(3, Color.WHITE, DARK_BG_COLOR),
+    DARK_WITH_RED_TEXT(4, RED_TEXT_COLOR, DARK_BG_COLOR);
 
-  override fun stop() {
-    animating = false
-    unscheduleSelf(this::invalidateSelf)
-  }
-
-  override fun isRunning(): Boolean {
-    return animating
-  }
-
-  enum class Style(val type: Int) {
-    LIGHT_NO_BG(0),
-    DARK_NO_BG(1),
-    LIGHT(2),
-    DARK(3),
-    DARK_WITH_RED_TEXT(4);
-
-    fun next(): Style {
-      val values = entries.toTypedArray()
-
-      return values[(values.indexOf(this) + 1) % values.size]
+    override fun next(): Style {
+      return entries[(ordinal + 1) % entries.size]
     }
 
     companion object {

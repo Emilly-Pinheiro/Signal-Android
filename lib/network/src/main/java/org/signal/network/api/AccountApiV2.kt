@@ -521,15 +521,6 @@ class AccountApiV2(private val authWebSocket: SignalWebSocket.AuthenticatedWebSo
     }.map { UsernameLinkComponents(usernameLink.entropy, it) }
   }
 
-  private fun <T, E : BadRequestError, R> RequestResult<T, E>.map(transform: (T) -> R): RequestResult<R, E> {
-    return when (this) {
-      is RequestResult.Success -> RequestResult.Success(transform(result))
-      is RequestResult.NonSuccess -> this
-      is RequestResult.RetryableNetworkError -> this
-      is RequestResult.ApplicationError -> this
-    }
-  }
-
   @Serializable
   data class WhoAmIResponse(
     @SerialName("uuid") val aci: String,
@@ -589,24 +580,6 @@ class AccountApiV2(private val authWebSocket: SignalWebSocket.AuthenticatedWebSo
     val destinationDeviceId: Int,
     val destinationRegistrationId: Int,
     val content: String
-  )
-
-  @Serializable
-  class SignedPreKeyEntity(
-    val keyId: Long,
-    @Serializable(with = ECPublicKeyToBase64Serializer::class)
-    val publicKey: ECPublicKey,
-    @Serializable(with = ByteArrayToBase64Serializer::class)
-    val signature: ByteArray
-  )
-
-  @Serializable
-  class KyberPreKeyEntity(
-    val keyId: Long,
-    @Serializable(with = KEMPublicKeyToBase64Serializer::class)
-    val publicKey: KEMPublicKey,
-    @Serializable(with = ByteArrayToBase64Serializer::class)
-    val signature: ByteArray
   )
 
   @Serializable

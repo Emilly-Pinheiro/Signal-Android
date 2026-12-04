@@ -102,10 +102,4 @@ object V265_FixFtsTriggers : SignalDatabaseMigration {
       return cursor.moveToFirst()
     }
   }
-
-  private fun SQLiteDatabase.tableExists(table: String): Boolean {
-    this.query("SELECT name FROM sqlite_master WHERE type=? AND name=?", arrayOf("table", table)).use { cursor ->
-      return cursor.moveToFirst()
-    }
-  }
 }

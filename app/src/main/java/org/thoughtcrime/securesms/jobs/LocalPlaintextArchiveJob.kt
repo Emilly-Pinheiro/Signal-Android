@@ -4,33 +4,20 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import org.signal.core.util.PendingIntentFlags.immutable
 import org.signal.core.util.Stopwatch
-import org.signal.core.util.UnableToStartException
 import org.signal.core.util.logging.Log
-import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.LocalExportProgress
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.database.SignalDatabase
-import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobmanager.JsonJobData
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
-import org.thoughtcrime.securesms.notifications.NotificationChannels
-import org.thoughtcrime.securesms.service.GenericForegroundService
-import org.thoughtcrime.securesms.service.NotificationController
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import org.signal.appsettings.R as AppSettingsR
-import org.signal.core.ui.R as CoreUiR
 
 class LocalPlaintextArchiveJob internal constructor(
   private val destinationUri: String,
@@ -70,22 +57,14 @@ class LocalPlaintextArchiveJob internal constructor(
       immutable()
     )
 
-    var notification: NotificationController? = null
-    try {
-      notification = GenericForegroundService.startForegroundTask(
-        context,
-        context.getString(R.string.LocalBackupJob_creating_signal_backup),
-        NotificationChannels.getInstance().BACKUPS,
-        CoreUiR.drawable.ic_signal_backup,
-        contentIntent
-      )
-    } catch (e: UnableToStartException) {
-      Log.w(TAG, "Unable to start foreground service, continuing without service")
-    }
-
-    try {
-      notification?.setIndeterminateProgress()
-      setProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.INITIALIZING)), notification)
+    LocalArchiveProgressNotification(
+      context = context,
+      postProgress = LocalExportProgress::setPlaintextProgress,
+      contentIntent = contentIntent,
+      tag = TAG
+    ).use { notification ->
+      notification.setIndeterminateProgress()
+      notification.setProgress(LocalBackupCreationProgress(exporting = LocalBackupCreationProgress.Exporting(phase = LocalBackupCreationProgress.ExportPhase.INITIALIZING)))
 
       val stopwatch = Stopwatch("plaintext-archive-export")
 
@@ -112,41 +91,30 @@ class LocalPlaintextArchiveJob internal constructor(
         SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
         SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
 
-        val progressScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        progressScope.launch {
-          LocalExportProgress.plaintextProgress.collect { progress ->
-            updateNotification(progress, notification)
-          }
-        }
-
-        try {
+        notification.collectProgressDuring(LocalExportProgress.plaintextProgress) {
           val result = LocalArchiver.exportPlaintext(exportDir, context.contentResolver, includeMedia, stopwatch, cancellationSignal = { isCanceled })
           Log.i(TAG, "Plaintext archive finished with result: $result")
           if (isCanceled) {
             exportDir.delete()
-            setProgress(LocalBackupCreationProgress(canceled = LocalBackupCreationProgress.Canceled()), notification)
+            notification.setProgress(LocalBackupCreationProgress(canceled = LocalBackupCreationProgress.Canceled()))
             return Result.failure()
           } else if (result !is org.signal.core.util.Result.Success) {
             exportDir.delete()
-            setProgress(LocalBackupCreationProgress(failed = LocalBackupCreationProgress.Failed()), notification)
+            notification.setProgress(LocalBackupCreationProgress(failed = LocalBackupCreationProgress.Failed()))
             return Result.failure()
           }
-        } finally {
-          progressScope.cancel()
         }
 
         stopwatch.split("archive-create")
-        setProgress(LocalBackupCreationProgress(succeeded = LocalBackupCreationProgress.Succeeded()), notification)
+        notification.setProgress(LocalBackupCreationProgress(succeeded = LocalBackupCreationProgress.Succeeded()))
       } catch (e: IOException) {
         Log.w(TAG, "Error during plaintext archive!", e)
-        setProgress(LocalBackupCreationProgress(failed = LocalBackupCreationProgress.Failed()), notification)
+        notification.setProgress(LocalBackupCreationProgress(failed = LocalBackupCreationProgress.Failed()))
         exportDir.delete()
         throw e
       }
 
       stopwatch.stop(TAG)
-    } finally {
-      notification?.close()
     }
 
     return Result.success()
@@ -158,73 +126,6 @@ class LocalPlaintextArchiveJob internal constructor(
     if (current.canceled == null && current.failed == null) {
       LocalExportProgress.setPlaintextProgress(LocalBackupCreationProgress(failed = LocalBackupCreationProgress.Failed()))
     }
-  }
-
-  private fun setProgress(progress: LocalBackupCreationProgress, notification: NotificationController?) {
-    LocalExportProgress.setPlaintextProgress(progress)
-    updateNotification(progress, notification)
-  }
-
-  private var previousPhase: NotificationPhase? = null
-
-  private fun updateNotification(progress: LocalBackupCreationProgress, notification: NotificationController?) {
-    if (notification == null) return
-
-    val exporting = progress.exporting
-    val transferring = progress.transferring
-
-    when {
-      exporting != null -> {
-        val phase = NotificationPhase.Export(exporting.phase)
-        val contentText = when (exporting.phase) {
-          LocalBackupCreationProgress.ExportPhase.MESSAGE -> {
-            if (exporting.frameTotalCount > 0) {
-              context.getString(
-                AppSettingsR.string.BackupCreationProgressRow__processing_messages_s_of_s_d,
-                "%,d".format(exporting.frameExportCount),
-                "%,d".format(exporting.frameTotalCount),
-                (exporting.frameExportCount * 100 / exporting.frameTotalCount).toInt()
-              )
-            } else {
-              context.getString(AppSettingsR.string.BackupCreationProgressRow__processing_messages)
-            }
-          }
-          LocalBackupCreationProgress.ExportPhase.FINALIZING -> context.getString(AppSettingsR.string.BackupCreationProgressRow__finalizing)
-          LocalBackupCreationProgress.ExportPhase.NONE -> context.getString(AppSettingsR.string.BackupCreationProgressRow__processing_backup)
-          else -> context.getString(AppSettingsR.string.BackupCreationProgressRow__preparing_backup)
-        }
-        if (previousPhase != phase || exporting.phase == LocalBackupCreationProgress.ExportPhase.MESSAGE) {
-          notification.replaceContentText(contentText)
-          previousPhase = phase
-        }
-        if (exporting.frameTotalCount == 0L) {
-          notification.setIndeterminateProgress()
-        } else {
-          notification.setProgress(exporting.frameTotalCount, exporting.frameExportCount)
-        }
-      }
-
-      transferring != null -> {
-        if (previousPhase !is NotificationPhase.Transfer) {
-          notification.replaceContentText(AppDependencies.application.getString(R.string.LocalArchiveJob__exporting_media))
-          previousPhase = NotificationPhase.Transfer
-        }
-        if (transferring.total == 0L) {
-          notification.setIndeterminateProgress()
-        } else {
-          notification.setProgress(transferring.total, transferring.completed)
-        }
-      }
-
-      else -> {
-        notification.setIndeterminateProgress()
-      }
-    }
-  }
-
-  private sealed interface NotificationPhase {
-    data class Export(val phase: LocalBackupCreationProgress.ExportPhase) : NotificationPhase
-    data object Transfer : NotificationPhase
   }
 
   class Factory : Job.Factory<LocalPlaintextArchiveJob?> {
