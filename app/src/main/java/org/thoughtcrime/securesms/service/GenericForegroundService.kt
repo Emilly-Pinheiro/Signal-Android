@@ -11,7 +11,7 @@ import android.os.IBinder
 import androidx.annotation.DrawableRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.IntentCompat
+import org.signal.core.util.getParcelableExtraCompat
 import org.signal.core.util.ForegroundServiceUtil
 import org.signal.core.util.PendingIntentFlags.mutable
 import org.signal.core.util.UnableToStartException
@@ -314,7 +314,7 @@ class GenericForegroundService : Service() {
           progressMax = intent.getIntExtra(EXTRA_PROGRESS_MAX, DEFAULT_ENTRY.progressMax),
           progress = intent.getIntExtra(EXTRA_PROGRESS, DEFAULT_ENTRY.progress),
           indeterminate = intent.getBooleanExtra(EXTRA_PROGRESS_INDETERMINATE, DEFAULT_ENTRY.indeterminate),
-          contentIntent = IntentCompat.getParcelableExtra(intent, EXTRA_CONTENT_INTENT, PendingIntent::class.java)
+          contentIntent = intent.getParcelableExtraCompat(EXTRA_CONTENT_INTENT, PendingIntent::class.java)
         )
       }
     }

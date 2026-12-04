@@ -34,13 +34,13 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.BundleCompat
 import androidx.core.os.bundleOf
 import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.ComposeBottomSheetDialogFragment
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
+import org.signal.core.util.requireParcelableCompat
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.signal.core.ui.R as CoreUiR
@@ -110,7 +110,7 @@ class TurnOnNotificationsBottomSheet private constructor() : ComposeBottomSheetD
   }
 
   private fun goToSettings() {
-    startActivity(BundleCompat.getParcelable(requireArguments(), ARG_SETTINGS_INTENT, Intent::class.java)!!)
+    startActivity(requireArguments().requireParcelableCompat(ARG_SETTINGS_INTENT, Intent::class.java))
     dismissAllowingStateLoss()
   }
 }

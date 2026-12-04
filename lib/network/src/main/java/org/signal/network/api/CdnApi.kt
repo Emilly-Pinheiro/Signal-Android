@@ -14,9 +14,9 @@ import org.signal.network.rest.RequestSpec
 import org.signal.network.rest.RestResponse
 import org.signal.network.rest.RestStatusCodeError
 import org.signal.network.rest.SignalRestClient
+import org.signal.network.rest.retryAfter
 import org.whispersystems.signalservice.internal.push.AttachmentUploadForm
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 
 /**
  * CDN upload endpoints. CDN2 uses resumable uploads and CDN3 uses TUS.
@@ -335,10 +335,6 @@ class CdnApi(private val restClient: SignalRestClient) {
     } else {
       RequestResult.Success(offset)
     }
-  }
-
-  private fun RestStatusCodeError.retryAfter(): Duration? {
-    return headers["retry-after"]?.toLongOrNull()?.seconds
   }
 
   private fun Map<String, String>.withoutHost(): Map<String, String> {

@@ -8,7 +8,7 @@ package org.thoughtcrime.securesms.contactshare
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.core.content.IntentCompat
+import org.signal.core.util.getParcelableExtraCompat
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.PassphraseRequiredActivity
 
@@ -33,7 +33,7 @@ class SharedContactDetailsActivityV2 : PassphraseRequiredActivity() {
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
     super.onCreate(savedInstanceState, ready)
 
-    val contact = IntentCompat.getParcelableExtra(intent, KEY_CONTACT, Contact::class.java)
+    val contact = intent.getParcelableExtraCompat(KEY_CONTACT, Contact::class.java)
 
     if (contact == null) {
       Log.w(TAG, "No contact supplied.")

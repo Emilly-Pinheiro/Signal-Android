@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,7 +70,7 @@ import org.signal.passwordmanager.SignalCredentialManager
 import org.signal.passwordmanager.compose.attachPasswordAutoFillHelper
 import org.signal.passwordmanager.compose.passwordAutoFillHelper
 import org.signal.registration.R
-import org.signal.registration.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 import org.signal.registration.screens.OnePaneRegistrationScaffold
 import org.signal.registration.screens.RegistrationScaffold
 import org.signal.registration.screens.TwoPaneRegistrationScaffold
@@ -510,21 +509,15 @@ private fun ShowLoginInfoAgainButton(onEvent: (SignalLoginCredentialEntryScreenE
 
 @Composable
 private fun NextButton(state: SignalLoginCredentialEntryState, onEvent: (SignalLoginCredentialEntryScreenEvents) -> Unit) {
-  Buttons.LargeTonal(
-    enabled = state.isNextEnabled,
+  Buttons.LargeTonalProgress(
+    text = stringResource(R.string.SignalLoginCredentialEntryScreen__next),
     onClick = { onEvent(SignalLoginCredentialEntryScreenEvents.NextClicked) },
+    inProgress = state.isLoggingIn,
+    enabled = state.isNextEnabled,
+    spinnerSize = 24.dp,
+    spinnerStrokeWidth = 3.dp,
     modifier = Modifier.testTag(TestTags.SIGNAL_LOGIN_CREDENTIAL_NEXT_BUTTON)
-  ) {
-    if (state.isLoggingIn) {
-      CircularProgressIndicator(
-        modifier = Modifier.size(24.dp),
-        strokeWidth = 3.dp,
-        color = MaterialTheme.colorScheme.primary
-      )
-    } else {
-      Text(text = stringResource(R.string.SignalLoginCredentialEntryScreen__next))
-    }
-  }
+  )
 }
 
 @AllDevicePreviews

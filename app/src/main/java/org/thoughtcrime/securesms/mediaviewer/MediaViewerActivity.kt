@@ -44,7 +44,9 @@ import kotlinx.coroutines.launch
 import org.signal.core.ui.compose.CollectActions
 import org.signal.core.ui.compose.DragToDismissState
 import org.signal.core.ui.compose.theme.SignalTheme
+import org.signal.core.util.OVERRIDE_TRANSITION_CLOSE_COMPAT
 import org.signal.core.util.logging.Log
+import org.signal.core.util.overrideActivityTransitionCompat
 import org.signal.mediaviewer.MediaViewerAction
 import org.signal.mediaviewer.MediaViewerEvent
 import org.signal.mediaviewer.MediaViewerScreen
@@ -296,7 +298,7 @@ class MediaViewerActivity : PassphraseRequiredActivity(), VoiceNoteMediaControll
       }
       MediaViewerAction.FinishAfterDragDismiss -> {
         finish()
-        overridePendingTransition(0, 0)
+        overrideActivityTransitionCompat(OVERRIDE_TRANSITION_CLOSE_COMPAT, 0, 0)
       }
       is MediaViewerAction.ShowToast -> {
         Toast.makeText(this, action.messageResId, Toast.LENGTH_LONG).show()
@@ -369,7 +371,7 @@ class MediaViewerActivity : PassphraseRequiredActivity(), VoiceNoteMediaControll
 
   override fun finish() {
     super.finish()
-    overridePendingTransition(R.anim.stationary, R.anim.slide_fade_to_bottom)
+    overrideActivityTransitionCompat(OVERRIDE_TRANSITION_CLOSE_COMPAT, R.anim.stationary, R.anim.slide_fade_to_bottom)
   }
 
   override fun finishAfterTransition() {

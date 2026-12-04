@@ -419,21 +419,14 @@ private fun Footer(
         Text(stringResource(R.string.AddUsernameScreen__skip))
       }
 
-      Buttons.LargeTonal(
+      Buttons.LargeTonalProgress(
+        text = stringResource(R.string.AddUsernameScreen__next),
         onClick = { onEvent(AddUsernameScreenEvents.NextClicked) },
+        inProgress = state.showSpinner,
         enabled = state.isSubmittable,
+        spinnerColor = MaterialTheme.colorScheme.onSecondaryContainer,
         modifier = Modifier.testTag(TestTags.ADD_USERNAME_NEXT_BUTTON)
-      ) {
-        if (state.showSpinner) {
-          CircularProgressIndicator(
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(20.dp)
-          )
-        } else {
-          Text(stringResource(R.string.AddUsernameScreen__next))
-        }
-      }
+      )
     }
   }
 }

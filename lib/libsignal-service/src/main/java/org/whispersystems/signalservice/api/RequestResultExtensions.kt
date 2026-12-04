@@ -11,6 +11,7 @@ import org.signal.libsignal.net.RequestResult
 import org.signal.network.exceptions.NonSuccessfulResponseCodeException
 import org.signal.network.exceptions.PushNetworkException
 import org.signal.network.rest.RestStatusCodeError
+import org.signal.network.rest.successOrThrow as coreSuccessOrThrow
 import org.signal.network.util.JsonUtil
 import org.signal.network.websocket.WebSocketRequestMessage
 import org.signal.network.websocket.WebsocketResponse
@@ -59,15 +60,7 @@ fun <T : Any> SignalWebSocket.fromWebSocketRequest(
  */
 @Throws(IOException::class)
 fun <T : Any> RequestResult<T, RestStatusCodeError>.successOrThrow(): T {
-  return when (this) {
-    is RequestResult.Success -> result
-    is RequestResult.RetryableNetworkError -> throw networkError
-    is RequestResult.NonSuccess -> throw NonSuccessfulResponseCodeException(error.statusCode, "StatusCode: ${error.statusCode}", error.body, error.headers)
-    is RequestResult.ApplicationError -> throw when (val error = cause) {
-      is IOException, is RuntimeException -> error
-      else -> RuntimeException(error)
-    }
-  }
+  return coreSuccessOrThrow()
 }
 
 /**

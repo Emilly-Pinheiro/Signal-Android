@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.core.app.ActivityCompat
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
+import org.signal.core.util.OVERRIDE_TRANSITION_CLOSE_COMPAT
+import org.signal.core.util.overrideActivityTransitionCompat
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.NavGraphHostActivity
 import org.thoughtcrime.securesms.groups.GroupId
@@ -28,7 +30,7 @@ open class ConversationSettingsActivity : NavGraphHostActivity(), ConversationSe
 
   override fun finish() {
     super.finish()
-    overridePendingTransition(0, R.anim.slide_fade_to_bottom)
+    overrideActivityTransitionCompat(OVERRIDE_TRANSITION_CLOSE_COMPAT, 0, R.anim.slide_fade_to_bottom)
   }
 
   companion object {

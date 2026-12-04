@@ -36,15 +36,14 @@ final class NetworkClientThread extends Thread {
 
   private volatile SSLSocket client;
   private volatile boolean   isRunning;
-  private volatile Boolean   isVerified;
 
-  private final Context    context;
-  private final ClientTask clientTask;
-  private final String     serverHostAddress;
-  private final int        port;
-  private final Handler    handler;
-  private final Object     verificationLock;
-  private       boolean    success;
+  private final Context             context;
+  private final ClientTask          clientTask;
+  private final String              serverHostAddress;
+  private final int                 port;
+  private final Handler             handler;
+  private final SasVerificationGate verificationGate;
+  private       boolean             success;
 
   public NetworkClientThread(@NonNull Context context,
                              @NonNull ClientTask clientTask,
@@ -57,7 +56,7 @@ final class NetworkClientThread extends Thread {
     this.serverHostAddress = serverHostAddress;
     this.port              = port;
     this.handler           = handler;
-    this.verificationLock  = new Object();
+    this.verificationGate  = new SasVerificationGate();
   }
 
   @Override
@@ -69,7 +68,7 @@ final class NetworkClientThread extends Thread {
     while (shouldKeepRunning()) {
       Log.i(TAG, "Attempting to connect to server... tries: " + validClientAttemptsRemaining);
 
-      resetVerification();
+      verificationGate.reset();
 
       boolean transferStarted = false;
 
@@ -93,21 +92,7 @@ final class NetworkClientThread extends Thread {
 
           handler.sendMessage(handler.obtainMessage(NETWORK_CLIENT_SSL_ESTABLISHED, authenticationCode));
 
-          Log.i(TAG, "Waiting for user to verify sas");
-          awaitAuthenticationCodeVerification();
-          Log.d(TAG, "Waiting for server to tell us they also verified");
-          outputStream.write(0x43);
-          outputStream.flush();
-          try {
-            int result = inputStream.read();
-            if (result == -1) {
-              Log.w(TAG, "Something happened waiting for server to verify");
-              throw new DeviceTransferAuthentication.DeviceTransferAuthenticationException("server disconnected while we waited");
-            }
-          } catch (IOException e) {
-            Log.w(TAG, "Something happened waiting for server to verify", e);
-            throw new DeviceTransferAuthentication.DeviceTransferAuthenticationException(e);
-          }
+          verificationGate.awaitAndExchangeConfirmation(inputStream, outputStream, TAG, "server");
 
           transferStarted = true;
           handler.sendEmptyMessage(NETWORK_CLIENT_CONNECTED);
@@ -153,33 +138,9 @@ final class NetworkClientThread extends Thread {
     handler.sendEmptyMessage(NETWORK_CLIENT_STOPPED);
   }
 
-  private void resetVerification() {
-    synchronized (verificationLock) {
-      isVerified = null;
-    }
-  }
-
-  private void awaitAuthenticationCodeVerification() throws DeviceTransferAuthentication.DeviceTransferAuthenticationException {
-    synchronized (verificationLock) {
-      try {
-        while (isVerified == null) {
-          verificationLock.wait();
-        }
-        if (!isVerified) {
-          throw new DeviceTransferAuthentication.DeviceTransferAuthenticationException("User verification failed");
-        }
-      } catch (InterruptedException e) {
-        throw new DeviceTransferAuthentication.DeviceTransferAuthenticationException(e);
-      }
-    }
-  }
-
   @AnyThread
   public void setVerified(boolean isVerified) {
-    this.isVerified = isVerified;
-    synchronized (verificationLock) {
-      verificationLock.notify();
-    }
+    verificationGate.setVerified(isVerified);
   }
 
   @AnyThread

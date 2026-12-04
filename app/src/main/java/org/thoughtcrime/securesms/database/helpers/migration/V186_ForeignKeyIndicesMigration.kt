@@ -1,10 +1,9 @@
 package org.thoughtcrime.securesms.database.helpers.migration
 
 import android.app.Application
+import org.signal.core.database.SqlUtil
 import org.signal.core.util.Stopwatch
 import org.signal.core.util.logging.Log
-import org.signal.core.util.readToList
-import org.signal.core.util.requireNonNullString
 import org.thoughtcrime.securesms.database.SQLiteDatabase
 
 /**
@@ -27,7 +26,7 @@ object V186_ForeignKeyIndicesMigration : SignalDatabaseMigration {
   override fun migrate(context: Application, db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     // This was added after a bug was found in V185 that resulted in it not being run for users who restored from backup.
     // In that case, this column would be missing, and the migration would fail. This is cleaned up in V188.
-    if (!columnExists(db, "message", "from_recipient_id")) {
+    if (!SqlUtil.columnExists(db, "message", "from_recipient_id")) {
       Log.w(TAG, "V185 wasn't run successfully! Skipping the migration for now. It'll run in V188.")
       return
     }
@@ -60,11 +59,5 @@ object V186_ForeignKeyIndicesMigration : SignalDatabaseMigration {
     stopwatch.split("analyze")
 
     stopwatch.stop(TAG)
-  }
-
-  private fun columnExists(db: SQLiteDatabase, table: String, column: String): Boolean {
-    return db.query("PRAGMA table_info($table)", arrayOf())
-      .readToList { it.requireNonNullString("name") }
-      .any { it == column }
   }
 }

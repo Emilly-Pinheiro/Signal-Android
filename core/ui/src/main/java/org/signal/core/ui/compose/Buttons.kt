@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonElevation
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -36,6 +37,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import org.signal.core.ui.compose.theme.SignalTheme
@@ -118,6 +122,45 @@ object Buttons {
       interactionSource = interactionSource,
       content = content
     )
+  }
+
+  /**
+   * A large tonal button that swaps its label for a spinner while [inProgress], keeping the label's size so
+   * the button doesn't jump. It can't be clicked while in progress.
+   */
+  @Composable
+  fun LargeTonalProgress(
+    text: String,
+    onClick: () -> Unit,
+    inProgress: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(),
+    spinnerColor: Color = MaterialTheme.colorScheme.primary,
+    spinnerSize: Dp = 20.dp,
+    spinnerStrokeWidth: Dp = 2.dp
+  ) {
+    LargeTonal(
+      onClick = onClick,
+      enabled = enabled && !inProgress,
+      colors = colors,
+      modifier = modifier
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Text(
+          text = text,
+          modifier = Modifier.alpha(if (inProgress) 0f else 1f)
+        )
+
+        if (inProgress) {
+          CircularProgressIndicator(
+            strokeWidth = spinnerStrokeWidth,
+            color = spinnerColor,
+            modifier = Modifier.size(spinnerSize)
+          )
+        }
+      }
+    }
   }
 
   @Composable

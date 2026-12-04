@@ -16,7 +16,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.sp
 import org.signal.registration.R
-import org.signal.registration.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 
 /** How an account ID is rendered wherever it can be typed, so the field looks the same on every screen that offers one. */
 @Composable

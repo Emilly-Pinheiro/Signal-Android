@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.core.content.IntentCompat
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.android.play.core.splitcompat.SplitCompat
 import org.signal.core.ui.compose.theme.SignalTheme
+import org.signal.core.util.getParcelableExtraCompat
 import org.signal.locale.AppLocale
 
 /**
@@ -68,7 +68,7 @@ class RegistrationActivity : ComponentActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
 
-    val startDestination = IntentCompat.getParcelableExtra(intent, START_DESTINATION_EXTRA, RegistrationRoute::class.java)
+    val startDestination = intent.getParcelableExtraCompat(START_DESTINATION_EXTRA, RegistrationRoute::class.java)
     val startFresh = intent.getBooleanExtra(START_FRESH_EXTRA, false)
 
     setContent {
@@ -82,7 +82,7 @@ class RegistrationActivity : ComponentActivity() {
               .navigationBarsPadding(),
             onRegistrationComplete = {
               setResult(RESULT_OK)
-              IntentCompat.getParcelableExtra(intent, NEXT_INTENT_EXTRA, Intent::class.java)?.let { startActivity(it) }
+              intent.getParcelableExtraCompat(NEXT_INTENT_EXTRA, Intent::class.java)?.let { startActivity(it) }
               finish()
             }
           )

@@ -29,26 +29,18 @@ import org.thoughtcrime.securesms.database.IdentityTable
 import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.RecipientTableCursorUtil
 import org.thoughtcrime.securesms.recipients.Recipient
-import java.io.Closeable
 
 /**
  * Provides a nice iterable interface over a [RecipientTable] cursor, converting rows to [ArchiveRecipient]s.
  * Important: Because this is backed by a cursor, you must close it. It's recommended to use `.use()` or try-with-resources.
  */
-class ContactArchiveExporter(private val cursor: Cursor, private val selfId: Long) : Iterator<ArchiveRecipient?>, Closeable {
+class ContactArchiveExporter(cursor: Cursor, private val selfId: Long) : CursorArchiveExporter<ArchiveRecipient?>(cursor) {
 
   companion object {
     private val TAG = Log.tag(ContactArchiveExporter::class)
   }
 
-  override fun hasNext(): Boolean {
-    return cursor.count > 0 && !cursor.isLast
-  }
-
-  override fun next(): ArchiveRecipient? {
-    if (!cursor.moveToNext()) {
-      throw NoSuchElementException()
-    }
+  override fun readCurrentRow(): ArchiveRecipient? {
 
     val id = cursor.requireLong(RecipientTable.ID)
     if (id == selfId) {
@@ -85,8 +77,8 @@ class ContactArchiveExporter(private val cursor: Cursor, private val selfId: Lon
       .identityKey(cursor.requireString(IdentityTable.IDENTITY_KEY)?.let { Base64.decode(it).toByteString() })
       .identityState(cursor.optionalInt(IdentityTable.VERIFIED).map { IdentityTable.VerifiedStatus.forState(it) }.orElse(IdentityTable.VerifiedStatus.DEFAULT).toRemote())
       .note(cursor.requireString(RecipientTable.NOTE) ?: "")
-      .nickname(cursor.readNickname())
-      .sharedName(cursor.readSharedName())
+      .nickname(cursor.readContactName(RecipientTable.NICKNAME_GIVEN_NAME, RecipientTable.NICKNAME_FAMILY_NAME))
+      .sharedName(cursor.readContactName(RecipientTable.SHARED_GIVEN_NAME, RecipientTable.SHARED_FAMILY_NAME))
       .systemGivenName(cursor.requireString(RecipientTable.SYSTEM_GIVEN_NAME) ?: "")
       .systemFamilyName(cursor.requireString(RecipientTable.SYSTEM_FAMILY_NAME) ?: "")
       .systemNickname(cursor.requireString(RecipientTable.SYSTEM_NICKNAME) ?: "")
@@ -105,29 +97,11 @@ class ContactArchiveExporter(private val cursor: Cursor, private val selfId: Lon
       contact = contactBuilder.build()
     )
   }
-
-  override fun close() {
-    cursor.close()
-  }
 }
 
-private fun Cursor.readNickname(): Contact.Name? {
-  val given = this.requireString(RecipientTable.NICKNAME_GIVEN_NAME)
-  val family = this.requireString(RecipientTable.NICKNAME_FAMILY_NAME)
-
-  if (given.isNullOrEmpty() && family.isNullOrEmpty()) {
-    return null
-  }
-
-  return Contact.Name(
-    given = given ?: "",
-    family = family ?: ""
-  )
-}
-
-private fun Cursor.readSharedName(): Contact.Name? {
-  val given = this.requireString(RecipientTable.SHARED_GIVEN_NAME)
-  val family = this.requireString(RecipientTable.SHARED_FAMILY_NAME)
+private fun Cursor.readContactName(givenColumn: String, familyColumn: String): Contact.Name? {
+  val given = this.requireString(givenColumn)
+  val family = this.requireString(familyColumn)
 
   if (given.isNullOrEmpty() && family.isNullOrEmpty()) {
     return null

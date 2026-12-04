@@ -1,8 +1,5 @@
 package org.thoughtcrime.securesms.messagedetails;
 
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.os.CountDownTimer;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -22,6 +19,7 @@ import androidx.media3.common.MediaItem;
 
 import com.bumptech.glide.RequestManager;
 
+import org.signal.core.util.Util;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.R;
@@ -282,7 +280,7 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
   }
 
   private void copyToClipboard(String text) {
-    ((ClipboardManager) itemView.getContext().getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("text", text));
+    Util.writeTextToClipboard(itemView.getContext(), "text", text);
   }
 
   @Override

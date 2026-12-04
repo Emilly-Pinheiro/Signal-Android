@@ -30,22 +30,14 @@ import org.thoughtcrime.securesms.conversation.colors.AvatarColor
 import org.thoughtcrime.securesms.database.GroupTable
 import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.RecipientTableCursorUtil
-import java.io.Closeable
 
 /**
  * Provides a nice iterable interface over a [RecipientTable] cursor, converting rows to [ArchiveRecipient]s.
  * Important: Because this is backed by a cursor, you must close it. It's recommended to use `.use()` or try-with-resources.
  */
-class GroupArchiveExporter(private val selfAci: ServiceId.ACI, private val cursor: Cursor) : Iterator<ArchiveRecipient>, Closeable {
+class GroupArchiveExporter(private val selfAci: ServiceId.ACI, cursor: Cursor) : CursorArchiveExporter<ArchiveRecipient>(cursor) {
 
-  override fun hasNext(): Boolean {
-    return cursor.count > 0 && !cursor.isLast
-  }
-
-  override fun next(): ArchiveRecipient {
-    if (!cursor.moveToNext()) {
-      throw NoSuchElementException()
-    }
+  override fun readCurrentRow(): ArchiveRecipient {
 
     val extras = RecipientTableCursorUtil.getExtras(cursor)
     val showAsStoryState: GroupTable.ShowAsStoryState = GroupTable.ShowAsStoryState.deserialize(cursor.requireInt(GroupTable.SHOW_AS_STORY_STATE))
@@ -66,10 +58,6 @@ class GroupArchiveExporter(private val selfAci: ServiceId.ACI, private val curso
         avatarColor = cursor.requireString(RecipientTable.AVATAR_COLOR)?.let { AvatarColor.deserialize(it) }?.toRemote()
       )
     )
-  }
-
-  override fun close() {
-    cursor.close()
   }
 }
 

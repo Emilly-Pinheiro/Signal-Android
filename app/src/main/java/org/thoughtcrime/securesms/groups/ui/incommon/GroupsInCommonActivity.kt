@@ -15,7 +15,9 @@ import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.compose.CollectActions
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.viewModel
+import org.signal.core.util.OVERRIDE_TRANSITION_CLOSE_COMPAT
 import org.signal.core.util.getParcelableExtraCompat
+import org.signal.core.util.overrideActivityTransitionCompat
 import org.thoughtcrime.securesms.PassphraseRequiredActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -72,7 +74,7 @@ class GroupsInCommonActivity : PassphraseRequiredActivity() {
 
   override fun finish() {
     super.finish()
-    overridePendingTransition(0, R.anim.slide_fade_to_bottom)
+    overrideActivityTransitionCompat(OVERRIDE_TRANSITION_CLOSE_COMPAT, 0, R.anim.slide_fade_to_bottom)
   }
 
   private fun navigateToConversation(group: Recipient) {

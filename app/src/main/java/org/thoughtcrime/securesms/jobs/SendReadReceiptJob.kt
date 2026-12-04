@@ -3,37 +3,27 @@ package org.thoughtcrime.securesms.jobs
 import androidx.annotation.VisibleForTesting
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.logging.Log
-import org.signal.network.service.MessageService
-import org.signal.network.service.SendRequest
-import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
+import org.signal.libsignal.zkgroup.groupsend.GroupSendFullToken
 import org.thoughtcrime.securesms.database.MessageTable.MarkedMessageInfo
 import org.thoughtcrime.securesms.database.RecipientTable.RegisteredState
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
-import org.thoughtcrime.securesms.dependencies.AppDependencies
-import org.thoughtcrime.securesms.jobmanager.CoroutineJob
+import org.thoughtcrime.securesms.database.model.RecipientRecord
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobmanager.JsonJobData
-import org.thoughtcrime.securesms.jobmanager.impl.NetworkConstraint
-import org.thoughtcrime.securesms.jobmanager.impl.SealedSenderConstraint
 import org.thoughtcrime.securesms.keyvalue.SignalStore
-import org.thoughtcrime.securesms.net.SignalNetwork
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.recipients.RecipientUtil
-import org.thoughtcrime.securesms.util.OutgoingContent
-import org.thoughtcrime.securesms.util.toSendMessageResult
-import org.whispersystems.signalservice.api.crypto.ContentHint
 import org.whispersystems.signalservice.internal.push.ReceiptMessage
-import java.util.concurrent.TimeUnit
 
 class SendReadReceiptJob private constructor(
   parameters: Parameters,
   private val threadId: Long,
-  private val recipientId: RecipientId,
-  private val messageSentTimestamps: List<Long>,
-  private val messageIds: List<MessageId>,
-  private val timestamp: Long
-) : CoroutineJob(parameters) {
+  recipientId: RecipientId,
+  messageSentTimestamps: List<Long>,
+  messageIds: List<MessageId>,
+  timestamp: Long
+) : BaseSendReceiptJob(parameters, recipientId, messageSentTimestamps, messageIds, timestamp) {
 
   companion object {
     const val KEY: String = "SendReadReceiptJob"
@@ -62,18 +52,8 @@ class SendReadReceiptJob private constructor(
         return
       }
 
-      val jobManager = AppDependencies.jobManager
-      val messageIdChunks = markedMessageInfos.chunked(MAX_TIMESTAMPS)
-
-      if (messageIdChunks.size > 1) {
-        Log.w(TAG, "Large receipt count! Had to break into multiple chunks. Total count: ${markedMessageInfos.size}")
-      }
-
-      for (chunk in messageIdChunks) {
-        val sentTimestamps = chunk.map { it.syncMessageId.timetamp }
-        val messageIds = chunk.map { it.messageId }
-
-        jobManager.add(SendReadReceiptJob(threadId, recipientId, sentTimestamps, messageIds))
+      BaseSendReceiptJob.enqueueMarkedMessages(TAG, markedMessageInfos) { sentTimestamps, messageIds ->
+        SendReadReceiptJob(threadId, recipientId, sentTimestamps, messageIds)
       }
     }
 
@@ -88,13 +68,7 @@ class SendReadReceiptJob private constructor(
 
   @VisibleForTesting
   constructor(threadId: Long, recipientId: RecipientId, messageSentTimestamps: List<Long>, messageIds: List<MessageId>) : this(
-    parameters = Parameters.Builder()
-      .addConstraint(NetworkConstraint.KEY)
-      .addConstraint(SealedSenderConstraint.KEY)
-      .setLifespan(TimeUnit.DAYS.toMillis(1))
-      .setMaxAttempts(Parameters.UNLIMITED)
-      .setQueue(recipientId.toReceiptQueueKey())
-      .build(),
+    parameters = BaseSendReceiptJob.buildReceiptParameters(recipientId),
     threadId = threadId,
     recipientId = recipientId,
     messageSentTimestamps = ensureSize(messageSentTimestamps, MAX_TIMESTAMPS),
@@ -102,39 +76,36 @@ class SendReadReceiptJob private constructor(
     timestamp = System.currentTimeMillis()
   )
 
+  override val tag: String = TAG
+  override val receiptType: ReceiptMessage.Type = ReceiptMessage.Type.READ
+  override val receiptDescription: String = "read receipt"
+
   override fun serialize(): ByteArray? {
     return JsonJobData.Builder()
       .putString(KEY_RECIPIENT, recipientId.serialize())
       .putLongArray(KEY_MESSAGE_SENT_TIMESTAMPS, messageSentTimestamps.toLongArray())
       .putStringListAsArray(KEY_MESSAGE_IDS, messageIds.map { it.serialize() })
-      .putLong(KEY_TIMESTAMP, timestamp)
+      .putLong(KEY_TIMESTAMP, receiptTimestamp)
       .putLong(KEY_THREAD, threadId)
       .serialize()
   }
 
   override fun getFactoryKey(): String = KEY
 
-  override suspend fun doRun(): Result {
-    if (!Recipient.self().isRegistered) {
-      return Result.failure()
-    }
-
+  override fun prepareReceiptBatch(): ReceiptBatch {
     if (!SignalStore.settings.isReadReceiptsEnabled || messageSentTimestamps.isEmpty()) {
-      return Result.success()
+      return ReceiptBatch.ShortCircuit(Result.success())
     }
 
     if (!RecipientUtil.isMessageRequestAccepted(threadId)) {
       Log.w(TAG, "Refusing to send receipts to untrusted recipient")
-      return Result.success()
+      return ReceiptBatch.ShortCircuit(Result.success())
     }
 
-    val recipient = SignalDatabase.recipients.getRecord(recipientId)
+    return ReceiptBatch.Ready(messageSentTimestamps, messageIds)
+  }
 
-    if (recipient.id == Recipient.self().id) {
-      Log.i(TAG, "Not sending to self, aborting.")
-      return Result.success()
-    }
-
+  override fun validateRecipient(recipient: RecipientRecord): Result? {
     if (recipient.isBlocked) {
       Log.w(TAG, "Refusing to send receipts to blocked recipient")
       return Result.success()
@@ -155,52 +126,11 @@ class SendReadReceiptJob private constructor(
       return Result.success()
     }
 
-    val serviceId = recipient.serviceId
-    if (serviceId == null) {
-      Log.w(TAG, "${recipient.id} has no serviceId!")
-      return Result.failure()
-    }
-
-    val result = SignalNetwork.messageService.sendMessage(
-      serviceId = serviceId,
-      sealedSenderAccess = SealedSenderAccessUtil.getSealedSenderAccessFor(recipient) { SignalDatabase.groups.getGroupSendFullToken(threadId, recipientId) },
-      request = SendRequest(
-        content = OutgoingContent.receipt(ReceiptMessage.Type.READ, messageSentTimestamps, recipient.needsPniSignature),
-        timestamp = timestamp,
-        urgent = false
-      )
-    )
-
-    return result.fold(
-      ifRight = { success ->
-        if (messageIds.isNotEmpty()) {
-          SignalDatabase.messageLog.insertIfPossible(recipientId, timestamp, success.toSendMessageResult(serviceId), ContentHint.IMPLICIT, messageIds, false)
-        }
-        Result.success()
-      },
-      ifLeft = { error ->
-        when (error) {
-          is MessageService.SendError.IdentityMismatch,
-          is MessageService.SendError.NotRegistered,
-          is MessageService.SendError.Unauthorized,
-          is MessageService.SendError.ContentTooLarge -> {
-            Log.w(TAG, "Failed to send read receipt.", error)
-            Result.failure()
-          }
-
-          is MessageService.SendError.ChallengeRequired -> error.tryPushChallengeAndToJobResult(TAG, defaultBackoff())
-          is MessageService.SendError.PreKeyUnavailable -> error.toJobResult(TAG, defaultBackoff())
-          is MessageService.SendError.SessionAttemptsExhausted -> error.toJobResult(TAG, defaultBackoff())
-          is MessageService.SendError.RateLimited -> error.toJobResult(TAG, defaultBackoff())
-          is MessageService.SendError.NetworkError -> error.toJobResult(TAG, defaultBackoff())
-          is MessageService.SendError.ApplicationError -> error.toJobResult(TAG, "read receipt", defaultBackoff())
-        }
-      }
-    )
+    return null
   }
 
-  override fun onFailure() {
-    Log.w(TAG, "Failed to send read receipts to: $recipientId")
+  override fun resolveGroupSendFullToken(): GroupSendFullToken? {
+    return SignalDatabase.groups.getGroupSendFullToken(threadId, recipientId)
   }
 
   class Factory : Job.Factory<SendReadReceiptJob> {

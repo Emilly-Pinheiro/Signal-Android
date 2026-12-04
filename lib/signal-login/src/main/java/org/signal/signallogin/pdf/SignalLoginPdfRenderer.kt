@@ -24,7 +24,7 @@ import org.signal.core.util.Result
 import org.signal.core.util.logging.Log
 import org.signal.signallogin.R
 import org.signal.signallogin.RecoveryKeyGroups
-import org.signal.signallogin.fonts.MonoTypeface
+import org.signal.core.ui.fonts.MonoTypeface
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.ceil

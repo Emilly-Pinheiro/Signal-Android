@@ -944,69 +944,75 @@ class StickerTables(
       }
   }
 
+  private val installedPackStorageIds = StorageIdTableDelegate(
+    readableDatabase = { readableDatabase },
+    writableDatabase = { writableDatabase },
+    tableName = Pack.TABLE_NAME,
+    keyColumn = Pack.PACK_ID,
+    storageIdColumn = Pack.STORAGE_SERVICE_ID,
+    deletedTimestampColumn = Pack.DELETED_TIMESTAMP_MS,
+    keyFromCursor = { StickerPackId(it.requireNonNullString(Pack.PACK_ID)) },
+    keyToArg = { it.value },
+    wrapStorageId = StorageId::forStickerPack
+  )
+
+  private val hiddenPackStorageIds = StorageIdTableDelegate(
+    readableDatabase = { readableDatabase },
+    writableDatabase = { writableDatabase },
+    tableName = Pack.TABLE_NAME,
+    keyColumn = Pack.PACK_ID,
+    storageIdColumn = Pack.HIDDEN_STORAGE_SERVICE_ID,
+    deletedTimestampColumn = Pack.UNHIDDEN_TIMESTAMP_MS,
+    keyFromCursor = { StickerPackId(it.requireNonNullString(Pack.PACK_ID)) },
+    keyToArg = { it.value },
+    wrapStorageId = StorageId::forHiddenStickerPack
+  )
+
+  private val favoriteStickerStorageIds = StorageIdTableDelegate(
+    readableDatabase = { readableDatabase },
+    writableDatabase = { writableDatabase },
+    tableName = Sticker.TABLE_NAME,
+    keyColumn = Sticker.ID,
+    storageIdColumn = Sticker.STORAGE_SERVICE_ID,
+    deletedTimestampColumn = Sticker.UNFAVORITED_AT,
+    keyFromCursor = { it.requireLong(Sticker.ID) },
+    keyToArg = { it },
+    wrapStorageId = StorageId::forFavoriteSticker
+  )
+
   /**
    * Returns the storage ids of all packs that participate in storage sync (installed packs and tombstones). For hidden packs, see [getHiddenPacksStorageSyncIds]
    */
   fun getInstalledStorageSyncIds(): List<StorageId> {
-    return readableDatabase
-      .select(Pack.STORAGE_SERVICE_ID)
-      .from(Pack.TABLE_NAME)
-      .where("${Pack.STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToList { cursor ->
-        StorageId.forStickerPack(Base64.decodeOrThrow(cursor.requireNonNullString(Pack.STORAGE_SERVICE_ID)))
-      }
+    return installedPackStorageIds.getStorageSyncIds()
   }
 
   /**
    * Maps pack ids to storage ids for all installed packs that participate in storage sync. For hidden packs, see [getHiddenPacksStorageSyncIdsMap]
    */
   fun getInstalledStorageSyncIdsMap(): Map<StickerPackId, StorageId> {
-    return readableDatabase
-      .select(Pack.PACK_ID, Pack.STORAGE_SERVICE_ID)
-      .from(Pack.TABLE_NAME)
-      .where("${Pack.STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToMap { cursor ->
-        val packId = StickerPackId(cursor.requireNonNullString(Pack.PACK_ID))
-        val key = Base64.decodeOrThrow(cursor.requireNonNullString(Pack.STORAGE_SERVICE_ID))
-        packId to StorageId.forStickerPack(key)
-      }
+    return installedPackStorageIds.getStorageSyncIdsMap()
   }
 
   /**
    * Saves the new storage id for an installed/formerly installed sticker pack. For hidden packs, see [applyHiddenPackStorageIdUpdate]
    */
   fun applyStorageIdUpdate(packId: StickerPackId, storageId: StorageId) {
-    applyStorageIdUpdates(mapOf(packId to storageId))
+    installedPackStorageIds.applyStorageIdUpdate(packId, storageId)
   }
 
   /**
    * Saves the new storage ids for all the installed/formerly installed sticker packs in the map. For hidden packs, see [applyHiddenPackStorageIdUpdates]
    */
   fun applyStorageIdUpdates(storageIds: Map<StickerPackId, StorageId>) {
-    writableDatabase.withinTransaction { db ->
-      storageIds.forEach { (packId, storageId) ->
-        db.update(Pack.TABLE_NAME)
-          .values(Pack.STORAGE_SERVICE_ID to Base64.encodeWithPadding(storageId.raw))
-          .where("${Pack.PACK_ID} = ?", packId.value)
-          .run()
-      }
-    }
+    installedPackStorageIds.applyStorageIdUpdates(storageIds)
   }
 
   /**
    * Rotates the storage ids for the given packs. Assumption is that [StorageSyncHelper.scheduleSyncForDataChange] will be called after.
    */
   fun markNeedsSync(packIds: Collection<StickerPackId>) {
-    writableDatabase.withinTransaction { db ->
-      packIds.forEach { packId ->
-        db.update(Pack.TABLE_NAME)
-          .values(Pack.STORAGE_SERVICE_ID to Base64.encodeWithPadding(StorageSyncHelper.generateKey()))
-          .where("${Pack.PACK_ID} = ?", packId.value)
-          .run()
-      }
-    }
+    installedPackStorageIds.rotateStorageIds(packIds)
   }
 
   /**
@@ -1028,29 +1034,14 @@ class StickerTables(
    * Removes storage ids from packs that were deleted before [deletedBefore].
    */
   fun removeStorageIdsFromOldDeletedPacks(deletedBefore: Long): Int {
-    return writableDatabase
-      .update(Pack.TABLE_NAME)
-      .values(Pack.STORAGE_SERVICE_ID to null)
-      .where("${Pack.STORAGE_SERVICE_ID} NOT NULL AND ${Pack.DELETED_TIMESTAMP_MS} > 0 AND ${Pack.DELETED_TIMESTAMP_MS} < ?", deletedBefore)
-      .run()
+    return installedPackStorageIds.removeStorageIdsFromOldDeleted(deletedBefore)
   }
 
   /**
    * Removes storage ids of packs that are deleted locally and no longer present in the remote manifest.
    */
   fun removeStorageIdsFromLocalOnlyDeletedPacks(storageIds: Collection<StorageId>): Int {
-    var updated = 0
-
-    SqlUtil.buildCollectionQuery(Pack.STORAGE_SERVICE_ID, storageIds.map { Base64.encodeWithPadding(it.raw) }, "${Pack.DELETED_TIMESTAMP_MS} > 0 AND")
-      .forEach { query ->
-        updated += writableDatabase
-          .update(Pack.TABLE_NAME)
-          .values(Pack.STORAGE_SERVICE_ID to null)
-          .where(query.where, *query.whereArgs)
-          .run()
-      }
-
-    return updated
+    return installedPackStorageIds.removeStorageIdsFromLocalOnlyDeleted(storageIds)
   }
 
   fun getHiddenPackForStorageSync(packId: StickerPackId): HiddenStickerPackSyncRecord? {
@@ -1080,42 +1071,19 @@ class StickerTables(
   }
 
   fun getHiddenPacksStorageSyncIds(): List<StorageId> {
-    return readableDatabase
-      .select(Pack.HIDDEN_STORAGE_SERVICE_ID)
-      .from(Pack.TABLE_NAME)
-      .where("${Pack.HIDDEN_STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToList { cursor ->
-        StorageId.forHiddenStickerPack(Base64.decodeOrThrow(cursor.requireNonNullString(Pack.HIDDEN_STORAGE_SERVICE_ID)))
-      }
+    return hiddenPackStorageIds.getStorageSyncIds()
   }
 
   fun getHiddenPacksStorageSyncIdsMap(): Map<StickerPackId, StorageId> {
-    return readableDatabase
-      .select(Pack.PACK_ID, Pack.HIDDEN_STORAGE_SERVICE_ID)
-      .from(Pack.TABLE_NAME)
-      .where("${Pack.HIDDEN_STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToMap { cursor ->
-        val packId = StickerPackId(cursor.requireNonNullString(Pack.PACK_ID))
-        val key = Base64.decodeOrThrow(cursor.requireNonNullString(Pack.HIDDEN_STORAGE_SERVICE_ID))
-        packId to StorageId.forHiddenStickerPack(key)
-      }
+    return hiddenPackStorageIds.getStorageSyncIdsMap()
   }
 
   fun applyHiddenPackStorageIdUpdate(packId: StickerPackId, storageId: StorageId) {
-    applyHiddenPackStorageIdUpdates(mapOf(packId to storageId))
+    hiddenPackStorageIds.applyStorageIdUpdate(packId, storageId)
   }
 
   fun applyHiddenPackStorageIdUpdates(storageIds: Map<StickerPackId, StorageId>) {
-    writableDatabase.withinTransaction { db ->
-      storageIds.forEach { (packId, storageId) ->
-        db.update(Pack.TABLE_NAME)
-          .values(Pack.HIDDEN_STORAGE_SERVICE_ID to Base64.encodeWithPadding(storageId.raw))
-          .where("${Pack.PACK_ID} = ?", packId.value)
-          .run()
-      }
-    }
+    hiddenPackStorageIds.applyStorageIdUpdates(storageIds)
   }
 
   /**
@@ -1133,26 +1101,11 @@ class StickerTables(
   }
 
   fun removeStorageIdsFromOldUnhiddenPacks(unhiddenBefore: Long): Int {
-    return writableDatabase
-      .update(Pack.TABLE_NAME)
-      .values(Pack.HIDDEN_STORAGE_SERVICE_ID to null)
-      .where("${Pack.HIDDEN_STORAGE_SERVICE_ID} NOT NULL AND ${Pack.UNHIDDEN_TIMESTAMP_MS} > 0 AND ${Pack.UNHIDDEN_TIMESTAMP_MS} < ?", unhiddenBefore)
-      .run()
+    return hiddenPackStorageIds.removeStorageIdsFromOldDeleted(unhiddenBefore)
   }
 
   fun removeStorageIdsFromLocalOnlyUnhiddenPacks(storageIds: Collection<StorageId>): Int {
-    var updated = 0
-
-    SqlUtil.buildCollectionQuery(Pack.HIDDEN_STORAGE_SERVICE_ID, storageIds.map { Base64.encodeWithPadding(it.raw) }, "${Pack.UNHIDDEN_TIMESTAMP_MS} > 0 AND")
-      .forEach { query ->
-        updated += writableDatabase
-          .update(Pack.TABLE_NAME)
-          .values(Pack.HIDDEN_STORAGE_SERVICE_ID to null)
-          .where(query.where, *query.whereArgs)
-          .run()
-      }
-
-    return updated
+    return hiddenPackStorageIds.removeStorageIdsFromLocalOnlyDeleted(storageIds)
   }
 
   private fun applyHiddenPackFromStorageSync(record: SignalHiddenStickerPackRecord) {
@@ -1258,50 +1211,28 @@ class StickerTables(
    * Gets all stickers with storage service ids
    */
   fun getFavoriteStorageSyncIds(): List<StorageId> {
-    return readableDatabase
-      .select(Sticker.STORAGE_SERVICE_ID)
-      .from(Sticker.TABLE_NAME)
-      .where("${Sticker.STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToList { cursor ->
-        StorageId.forFavoriteSticker(Base64.decodeOrThrow(cursor.requireNonNullString(Sticker.STORAGE_SERVICE_ID)))
-      }
+    return favoriteStickerStorageIds.getStorageSyncIds()
   }
 
   /**
    * Maps all stickers with storage service ids to their row id
    */
   fun getFavoriteStorageSyncIdsMap(): Map<Long, StorageId> {
-    return readableDatabase
-      .select(Sticker.ID, Sticker.STORAGE_SERVICE_ID)
-      .from(Sticker.TABLE_NAME)
-      .where("${Sticker.STORAGE_SERVICE_ID} NOT NULL")
-      .run()
-      .readToMap { cursor ->
-        val key = Base64.decodeOrThrow(cursor.requireNonNullString(Sticker.STORAGE_SERVICE_ID))
-        cursor.requireLong(Sticker.ID) to StorageId.forFavoriteSticker(key)
-      }
+    return favoriteStickerStorageIds.getStorageSyncIdsMap()
   }
 
   /**
    * Saves the new storage id for a favorited sticker
    */
   fun applyFavoriteStorageIdUpdate(rowId: Long, storageId: StorageId) {
-    applyFavoriteStorageIdUpdates(mapOf(rowId to storageId))
+    favoriteStickerStorageIds.applyStorageIdUpdate(rowId, storageId)
   }
 
   /**
    * Saves the new storage ids for all the favorited stickers in the map
    */
   fun applyFavoriteStorageIdUpdates(storageIds: Map<Long, StorageId>) {
-    writableDatabase.withinTransaction { db ->
-      storageIds.forEach { (rowId, storageId) ->
-        db.update(Sticker.TABLE_NAME)
-          .values(Sticker.STORAGE_SERVICE_ID to Base64.encodeWithPadding(storageId.raw))
-          .where("${Sticker.ID} = ?", rowId)
-          .run()
-      }
-    }
+    favoriteStickerStorageIds.applyStorageIdUpdates(storageIds)
   }
 
   /**
@@ -1413,11 +1344,7 @@ class StickerTables(
 
       Log.i(TAG, "Deleting $deleted unfavorited stickers from uninstalled packs")
 
-      val cleared = db
-        .update(Sticker.TABLE_NAME)
-        .values(Sticker.STORAGE_SERVICE_ID to null)
-        .where("${Sticker.STORAGE_SERVICE_ID} NOT NULL AND ${Sticker.UNFAVORITED_AT} > 0 AND ${Sticker.UNFAVORITED_AT} < ?", unfavoritedBefore)
-        .run()
+      val cleared = favoriteStickerStorageIds.removeStorageIdsFromOldDeleted(unfavoritedBefore, db)
 
       deleted + cleared
     }
@@ -1427,18 +1354,7 @@ class StickerTables(
    * Removes storageIds of stickers that are only unfavorited locally
    */
   fun removeStorageIdsFromLocalOnlyUnfavoritedStickers(storageIds: Collection<StorageId>): Int {
-    var updated = 0
-
-    SqlUtil.buildCollectionQuery(Sticker.STORAGE_SERVICE_ID, storageIds.map { Base64.encodeWithPadding(it.raw) }, "${Sticker.UNFAVORITED_AT} > 0 AND")
-      .forEach { query ->
-        updated += writableDatabase
-          .update(Sticker.TABLE_NAME)
-          .values(Sticker.STORAGE_SERVICE_ID to null)
-          .where(query.where, *query.whereArgs)
-          .run()
-      }
-
-    return updated
+    return favoriteStickerStorageIds.removeStorageIdsFromLocalOnlyDeleted(storageIds)
   }
 
   private fun applyInstalledStickerPackFromStorageSync(record: SignalInstalledStickerPackRecord) {

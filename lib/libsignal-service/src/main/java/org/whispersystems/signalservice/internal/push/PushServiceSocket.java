@@ -65,6 +65,7 @@ import org.whispersystems.signalservice.api.push.exceptions.TokenNotAcceptedExce
 import org.whispersystems.signalservice.api.push.exceptions.UnregisteredUserException;
 import org.whispersystems.signalservice.api.registration.RestoreMethodBody;
 import org.whispersystems.signalservice.api.svr.Svr3Credentials;
+import org.whispersystems.signalservice.api.SignalUrlExtensionsKt;
 import org.whispersystems.signalservice.api.util.CredentialsProvider;
 import org.signal.network.util.Tls12SocketFactory;
 import org.signal.network.util.TlsProxySocketFactory;
@@ -1087,35 +1088,9 @@ public class PushServiceSocket {
   }
 
   private static OkHttpClient createConnectionClient(SignalUrl url, List<Interceptor> interceptors, Optional<Dns> dns, Optional<SignalProxy> proxy) {
-    try {
-      TrustManager[] trustManagers = BlacklistingTrustManager.createFor(url.getTrustStore());
-
-      SSLContext context = SSLContext.getInstance("TLS");
-      context.init(null, trustManagers, null);
-
-      OkHttpClient.Builder builder = new OkHttpClient.Builder()
-                                                     .sslSocketFactory(new Tls12SocketFactory(context.getSocketFactory()), (X509TrustManager)trustManagers[0])
-                                                     .connectionSpecs(url.getConnectionSpecs().orElse(Util.immutableList(ConnectionSpec.RESTRICTED_TLS)))
-                                                     .dns(dns.orElse(Dns.SYSTEM));
-
-      if (proxy.isPresent()) {
-        builder.socketFactory(new TlsProxySocketFactory(proxy.get().getHost(), proxy.get().getPort(), dns));
-      }
-
-      builder.sslSocketFactory(new Tls12SocketFactory(context.getSocketFactory()), (X509TrustManager)trustManagers[0])
-             .connectionSpecs(url.getConnectionSpecs().orElse(Util.immutableList(ConnectionSpec.RESTRICTED_TLS)))
-             .build();
-
-      builder.connectionPool(new ConnectionPool(5, 45, TimeUnit.SECONDS));
-
-      for (Interceptor interceptor : interceptors) {
-        builder.addInterceptor(interceptor);
-      }
-
-      return builder.build();
-    } catch (NoSuchAlgorithmException | KeyManagementException e) {
-      throw new AssertionError(e);
-    }
+    return SignalUrlExtensionsKt.newOkHttpClientBuilder(url, interceptors, dns, proxy)
+                                .connectionPool(new ConnectionPool(5, 45, TimeUnit.SECONDS))
+                                .build();
   }
 
   private String getAuthorizationHeader(CredentialsProvider credentialsProvider) {

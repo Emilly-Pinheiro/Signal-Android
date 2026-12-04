@@ -46,7 +46,7 @@ object V188_FixMessageRecipientsAndEditMessageMigration : SignalDatabaseMigratio
   private const val PLACEHOLDER_ID = -2L
 
   override fun migrate(context: Application, db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    if (columnExists(db, "message", "from_recipient_id")) {
+    if (SqlUtil.columnExists(db, "message", "from_recipient_id")) {
       Log.i(TAG, "Already performed the migration! No need to do this.")
       return
     }
@@ -339,12 +339,6 @@ object V188_FixMessageRecipientsAndEditMessageMigration : SignalDatabaseMigratio
         createStatement = cursor.requireNonNullString("sql")
       )
     }
-  }
-
-  private fun columnExists(db: SQLiteDatabase, table: String, column: String): Boolean {
-    return db.query("PRAGMA table_info($table)", arrayOf())
-      .readToList { it.requireNonNullString("name") }
-      .any { it == column }
   }
 
   data class SqlItem(

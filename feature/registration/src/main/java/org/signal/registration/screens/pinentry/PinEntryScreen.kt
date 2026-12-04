@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -470,24 +469,18 @@ private fun ContinueButton(
       horizontalArrangement = Arrangement.End,
       modifier = Modifier.fillMaxWidth()
     ) {
-      Buttons.LargeTonal(
+      Buttons.LargeTonalProgress(
+        text = stringResource(R.string.PinEntryScreen__continue),
         onClick = onContinue,
-        enabled = canSubmitPin && !loading,
+        inProgress = loading,
+        enabled = canSubmitPin,
+        spinnerSize = 24.dp,
+        spinnerStrokeWidth = 3.dp,
         modifier = Modifier
           .widthIn(max = params.maxButtonWidth)
           .padding(params.footerPadding)
           .testTag(TestTags.PIN_ENTRY_CONTINUE_BUTTON)
-      ) {
-        if (loading) {
-          CircularProgressIndicator(
-            modifier = Modifier.size(24.dp),
-            strokeWidth = 3.dp,
-            color = MaterialTheme.colorScheme.primary
-          )
-        } else {
-          Text(stringResource(R.string.PinEntryScreen__continue))
-        }
-      }
+      )
     }
   }
 }

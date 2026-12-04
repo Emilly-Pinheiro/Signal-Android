@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -259,25 +258,17 @@ private fun Footer(
         .fillMaxWidth()
         .padding(params.footerPadding)
     ) {
-      Buttons.LargeTonal(
+      Buttons.LargeTonalProgress(
+        text = stringResource(R.string.SignalLoginInfoScreen__save_to_password_manager),
         onClick = { onEvent(SignalLoginInfoScreenEvents.SaveToPasswordManagerClicked) },
-        enabled = !state.showSpinner,
+        inProgress = state.showSpinner,
         colors = primaryContainerButtonColors(enabledLook = state.isPasswordManagerAvailable),
+        spinnerColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier
           .widthIn(max = params.maxButtonWidth)
           .fillMaxWidth()
           .testTag(TestTags.SIGNAL_LOGIN_INFO_SAVE_TO_PASSWORD_MANAGER_BUTTON)
-      ) {
-        if (state.showSpinner) {
-          CircularProgressIndicator(
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            strokeWidth = 2.dp,
-            modifier = Modifier.size(20.dp)
-          )
-        } else {
-          Text(stringResource(R.string.SignalLoginInfoScreen__save_to_password_manager))
-        }
-      }
+      )
 
       Buttons.LargeTonal(
         onClick = { onEvent(SignalLoginInfoScreenEvents.SaveManuallyClicked) },

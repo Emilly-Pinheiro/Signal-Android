@@ -9,21 +9,17 @@ import org.jetbrains.annotations.NotNull;
 import org.signal.core.util.logging.Log;
 import org.signal.network.config.TrustStore;
 import org.signal.network.exceptions.NonSuccessfulResponseCodeException;
+import org.whispersystems.signalservice.api.SignalUrlExtensionsKt;
 import org.whispersystems.signalservice.api.util.CredentialsProvider;
-import org.signal.network.util.Tls12SocketFactory;
-import org.signal.network.util.TlsProxySocketFactory;
 import org.whispersystems.signalservice.api.websocket.HealthMonitor;
 import org.whispersystems.signalservice.api.websocket.WebSocketConnectionState;
 import org.signal.network.config.SignalProxy;
 import org.signal.network.config.SignalServiceConfiguration;
 import org.signal.network.config.SignalServiceUrl;
-import org.whispersystems.signalservice.internal.util.BlacklistingTrustManager;
 import org.whispersystems.signalservice.internal.util.Util;
 
 import java.io.IOException;
 import java.net.SocketException;
-import java.security.KeyManagementException;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -34,11 +30,6 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSocketFactory;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
-
 import kotlin.Pair;
 
 import io.reactivex.rxjava3.core.Observable;
@@ -46,7 +37,6 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.BehaviorSubject;
 import io.reactivex.rxjava3.subjects.SingleSubject;
-import okhttp3.ConnectionSpec;
 import okhttp3.Credentials;
 import okhttp3.Dns;
 import okhttp3.Interceptor;
@@ -134,24 +124,10 @@ public class OkHttpWebSocketConnection extends WebSocketListener implements WebS
       SignalServiceUrl               serviceUrl     = connectionInfo.getFirst();
       String                         wsUri          = connectionInfo.getSecond();
 
-      Pair<SSLSocketFactory, X509TrustManager> socketFactory = createTlsSocketFactory(trustStore);
-
-      OkHttpClient.Builder clientBuilder = new OkHttpClient.Builder().sslSocketFactory(new Tls12SocketFactory(socketFactory.getFirst()),
-                                                                                       socketFactory.getSecond())
-                                                                     .connectionSpecs(serviceUrl.getConnectionSpecs().orElse(Util.immutableList(ConnectionSpec.RESTRICTED_TLS)))
-                                                                     .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-                                                                     .dns(dns.orElse(Dns.SYSTEM))
-                                                                     .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-
-      for (Interceptor interceptor : interceptors) {
-        clientBuilder.addInterceptor(interceptor);
-      }
-
-      if (signalProxy.isPresent()) {
-        clientBuilder.socketFactory(new TlsProxySocketFactory(signalProxy.get().getHost(), signalProxy.get().getPort(), dns));
-      }
-
-      OkHttpClient okHttpClient = clientBuilder.build();
+      OkHttpClient okHttpClient = SignalUrlExtensionsKt.newOkHttpClientBuilder(serviceUrl, interceptors, dns, signalProxy, trustStore)
+                                                       .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                                       .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                                                       .build();
 
       Request.Builder requestBuilder = new Request.Builder().url(wsUri);
 
@@ -367,18 +343,6 @@ public class OkHttpWebSocketConnection extends WebSocketListener implements WebS
 
   private long elapsedTime(long startTime) {
     return System.currentTimeMillis() - startTime;
-  }
-
-  private Pair<SSLSocketFactory, X509TrustManager> createTlsSocketFactory(TrustStore trustStore) {
-    try {
-      SSLContext     context       = SSLContext.getInstance("TLS");
-      TrustManager[] trustManagers = BlacklistingTrustManager.createFor(trustStore);
-      context.init(null, trustManagers, null);
-
-      return new Pair<>(context.getSocketFactory(), (X509TrustManager) trustManagers[0]);
-    } catch (NoSuchAlgorithmException | KeyManagementException e) {
-      throw new AssertionError(e);
-    }
   }
 
   private void log(String message) {

@@ -1,15 +1,5 @@
 package org.thoughtcrime.securesms.conversation.colors.ui.custom
 
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.PointF
-import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +9,6 @@ import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.SeekBar
 import androidx.annotation.ColorInt
-import androidx.annotation.Dimension
 import androidx.appcompat.widget.AppCompatSeekBar
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -35,11 +24,13 @@ import org.thoughtcrime.securesms.conversation.colors.ChatColors
 import org.thoughtcrime.securesms.conversation.colors.ui.ChatColorPreviewView
 import org.thoughtcrime.securesms.conversation.colors.ui.ChatColorSelectionViewModel
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.util.ColorSliderThumbDrawable
 import org.thoughtcrime.securesms.util.SystemWindowInsetsSetter
-import org.thoughtcrime.securesms.util.customizeOnDraw
+import org.thoughtcrime.securesms.util.calculateHslLightness
+import org.thoughtcrime.securesms.util.forColorSeekBar
+import org.thoughtcrime.securesms.util.toHue
 
 private const val MAX_SEEK_DIVISIONS = 1023
-private const val MAX_HUE = 360
 
 private const val PAGE_ARG = "page"
 private const val SINGLE_PAGE = 0
@@ -64,8 +55,9 @@ class CustomChatColorCreatorPageFragment :
 
     preview = view.findViewById(R.id.chat_color_preview)
 
-    val hueThumb = ThumbDrawable(requireContext())
-    val saturationThumb = ThumbDrawable(requireContext())
+    val thumbBorderColor = ContextCompat.getColor(requireContext(), R.color.signal_background_primary)
+    val hueThumb = ColorSliderThumbDrawable(thumbBorderColor, thumbInnerSizeDp = 16, thumbMarginDp = 1)
+    val saturationThumb = ColorSliderThumbDrawable(thumbBorderColor, thumbInnerSizeDp = 16, thumbMarginDp = 1)
 
     val gradientTool: CustomChatColorGradientToolView = view.findViewById(R.id.gradient_tool)
     val save: View = view.findViewById(R.id.save)
@@ -110,20 +102,20 @@ class CustomChatColorCreatorPageFragment :
         floatArrayOf(
           hue.toHue(MAX_SEEK_DIVISIONS),
           1f,
-          calculateLightness(hue.toFloat(), valueFor60To80 = 0.4f)
+          calculateHslLightness(hue.toFloat(), valueFor60To80 = 0.4f)
         )
       )
     }.toIntArray()
 
     val hueGradientDrawable = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, colors)
 
-    hueSlider.progressDrawable = hueGradientDrawable.forSeekBar()
+    hueSlider.progressDrawable = hueGradientDrawable.forColorSeekBar(insetHeightDp = 8)
 
     val saturationProgressDrawable = GradientDrawable().apply {
       orientation = GradientDrawable.Orientation.LEFT_RIGHT
     }
 
-    saturationSlider.progressDrawable = saturationProgressDrawable.forSeekBar()
+    saturationSlider.progressDrawable = saturationProgressDrawable.forColorSeekBar(insetHeightDp = 8)
 
     hueSlider.setOnSeekBarChangeListener(
       OnProgressChangedListener {
@@ -236,7 +228,7 @@ class CustomChatColorCreatorPageFragment :
       floatArrayOf(
         hue,
         1f,
-        calculateLightness(hue, 0.4f)
+        calculateHslLightness(hue, 0.4f)
       )
     )
   }
@@ -248,14 +240,14 @@ class CustomChatColorCreatorPageFragment :
       floatArrayOf(
         hue,
         saturationPosition.toUnit(MAX_SEEK_DIVISIONS),
-        calculateLightness(hue)
+        calculateHslLightness(hue)
       )
     )
   }
 
   private fun ColorSlidersState.getSaturationColors(): IntArray {
     val hue = huePosition.toHue(MAX_SEEK_DIVISIONS)
-    val level = calculateLightness(hue)
+    val level = calculateHslLightness(hue)
 
     return listOf(0f, 1f).map {
       ColorUtils.HSLToColor(
@@ -268,61 +260,8 @@ class CustomChatColorCreatorPageFragment :
     }.toIntArray()
   }
 
-  private fun calculateLightness(hue: Float, valueFor60To80: Float = 0.3f): Float {
-    val point1 = PointF()
-    val point2 = PointF()
-
-    if (hue >= 0f && hue < 60f) {
-      point1.set(0f, 0.45f)
-      point2.set(60f, valueFor60To80)
-    } else if (hue >= 60f && hue < 180f) {
-      return valueFor60To80
-    } else if (hue >= 180f && hue < 240f) {
-      point1.set(180f, valueFor60To80)
-      point2.set(240f, 0.5f)
-    } else if (hue >= 240f && hue < 300f) {
-      point1.set(240f, 0.5f)
-      point2.set(300f, 0.4f)
-    } else if (hue >= 300f && hue < 360f) {
-      point1.set(300f, 0.4f)
-      point2.set(360f, 0.45f)
-    } else {
-      return 0.45f
-    }
-
-    return interpolate(point1, point2, hue)
-  }
-
-  private fun interpolate(point1: PointF, point2: PointF, x: Float): Float {
-    return ((point1.y * (point2.x - x)) + (point2.y * (x - point1.x))) / (point2.x - point1.x)
-  }
-
-  private fun Number.toHue(max: Number): Float {
-    return Util.clamp(toFloat() * (MAX_HUE / max.toFloat()), 0f, MAX_HUE.toFloat())
-  }
-
   private fun Number.toUnit(max: Number): Float {
     return Util.clamp(toFloat() / max.toFloat(), 0f, 1f)
-  }
-
-  private fun Drawable.forSeekBar(): Drawable {
-    val height: Int = ViewUtil.dpToPx(8)
-    val radii: FloatArray = (1..8).map { 50f }.toFloatArray()
-    val bounds = RectF()
-    val clipPath = Path()
-
-    return customizeOnDraw { wrapped, canvas ->
-      canvas.save()
-      bounds.set(this.bounds)
-      bounds.inset(0f, (height / 2f) + 1)
-
-      clipPath.rewind()
-      clipPath.addRoundRect(bounds, radii, Path.Direction.CW)
-
-      canvas.clipPath(clipPath)
-      wrapped.draw(canvas)
-      canvas.restore()
-    }
   }
 
   private class OnProgressChangedListener(private val updateFn: (Int) -> Unit) :
@@ -333,60 +272,6 @@ class CustomChatColorCreatorPageFragment :
 
     override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
     override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-  }
-
-  private class ThumbDrawable(context: Context) : Drawable() {
-
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = ContextCompat.getColor(context, R.color.signal_background_primary)
-    }
-
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.TRANSPARENT
-    }
-
-    private val borderWidth: Int = ViewUtil.dpToPx(THUMB_MARGIN)
-    private val thumbInnerSize: Int = ViewUtil.dpToPx(THUMB_INNER_SIZE)
-    private val innerRadius: Float = thumbInnerSize / 2f
-    private val thumbSize: Float = (thumbInnerSize + borderWidth).toFloat()
-    private val thumbRadius: Float = thumbSize / 2f
-
-    override fun getIntrinsicHeight(): Int = ViewUtil.dpToPx(48)
-
-    override fun getIntrinsicWidth(): Int = ViewUtil.dpToPx(48)
-
-    fun setColor(@ColorInt color: Int) {
-      paint.color = color
-      invalidateSelf()
-    }
-
-    override fun draw(canvas: Canvas) {
-      canvas.drawCircle(
-        (bounds.width() / 2f) + bounds.left,
-        (bounds.height() / 2f) + bounds.top,
-        thumbRadius,
-        borderPaint
-      )
-      canvas.drawCircle(
-        (bounds.width() / 2f) + bounds.left,
-        (bounds.height() / 2f) + bounds.top,
-        innerRadius,
-        paint
-      )
-    }
-
-    override fun setAlpha(alpha: Int) = Unit
-    override fun setColorFilter(colorFilter: ColorFilter?) = Unit
-
-    override fun getOpacity(): Int = PixelFormat.TRANSPARENT
-
-    companion object {
-      @Dimension(unit = Dimension.DP)
-      private val THUMB_INNER_SIZE = 16
-
-      @Dimension(unit = Dimension.DP)
-      private val THUMB_MARGIN = 1
-    }
   }
 
   companion object {
